@@ -213,3 +213,32 @@ def store_response(
 
 def canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def list_actions(
+    conn: sqlite3.Connection,
+    agent_id: str,
+    state: str | None,
+    limit: int,
+    before: tuple[str, int] | None,
+) -> list[sqlite3.Row]:
+    """Newest first. rowid breaks ties inside one second, so the order is insertion order."""
+    clauses = ["agent_id = ?"]
+    params: list[object] = [agent_id]
+    if state is not None:
+        clauses.append("state = ?")
+        params.append(state)
+    if before is not None:
+        clauses.append("(created_at < ? OR (created_at = ? AND rowid < ?))")
+        params.extend([before[0], before[0], before[1]])
+    params.append(limit)
+    return conn.execute(
+        f"SELECT rowid AS row_seq, * FROM actions WHERE {' AND '.join(clauses)}"
+        " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+        params,
+    ).fetchall()
+
+
+def receipt_id_for_action(conn: sqlite3.Connection, action_id: str) -> str | None:
+    row = conn.execute("SELECT id FROM receipts WHERE action_id = ?", (action_id,)).fetchone()
+    return row["id"] if row else None

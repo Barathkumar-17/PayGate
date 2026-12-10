@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -37,6 +39,17 @@ ACTION_REQUEST_FIELDS = {
 MAX_AMOUNT_CENTS = 100_000_000
 MAX_METADATA_BYTES = 2048
 MAX_METADATA_KEYS = 20
+ACTION_STATES = (
+    "requested",
+    "allowed",
+    "denied",
+    "awaiting_approval",
+    "approved",
+    "executed",
+    "failed",
+    "expired",
+)
+POLL_RETRY_AFTER_MS = 2000
 DECISION_STATE = {"allow": "allowed", "deny": "denied", "allow_with_approval": "awaiting_approval"}
 
 
@@ -766,8 +779,32 @@ def parse_decision_body(body: Any) -> tuple[str, str | None]:
 
 
 def stored_decision(action: sqlite3.Row) -> dict[str, Any]:
-    # A decision is never re-evaluated: the one in the first response is the decision.
-    return json.loads(action["response_body_json"])["decision"]
+    """A decision is never re-evaluated: the one in the first response is the decision.
+
+    Two first responses carry no decision object: an allowed action still executing, and
+    the 502 of an allowed action whose upstream call failed. Both were plain allows."""
+    first = json.loads(action["response_body_json"])
+    if "decision" in first:
+        return first["decision"]
+    return {
+        "allowed": True,
+        "reason_code": "ok",
+        "rule": "allow",
+        "evaluated_at": action["decided_at"],
+    }
+
+
+def current_view(conn: sqlite3.Connection, action: sqlite3.Row) -> dict[str, Any]:
+    approval = approvals.get(conn, action["approval_id"]) if action["approval_id"] else None
+    view = action_view(
+        action,
+        stored_decision(action),
+        approval,
+        store.receipt_id_for_action(conn, action["id"]),
+    )
+    if action["state"] == "awaiting_approval":
+        view["retry_after_ms"] = POLL_RETRY_AFTER_MS
+    return view
 
 
 def decide_approval(
@@ -885,3 +922,54 @@ def verify_receipt(
             if field is not None:
                 result["field"] = field
     return result
+
+
+# ---------------------------------------------------------------- reads
+
+
+def _encode_cursor(row: sqlite3.Row) -> str:
+    raw = f"{row['created_at']}|{row['row_seq']}".encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def _decode_cursor(cursor: str) -> tuple[str, int]:
+    try:
+        decoded = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("utf-8")
+        created_at, _, seq = decoded.partition("|")
+        store.parse_time(created_at)
+        return created_at, int(seq)
+    except (ValueError, UnicodeError, binascii.Error):
+        raise invalid("cursor", "cursor is not valid") from None
+
+
+@app.get("/v1/actions/{action_id}")
+def get_action(
+    action_id: str,
+    principal: Principal = Depends(authenticate),
+    conn: sqlite3.Connection = Depends(swept_conn),
+) -> Response:
+    action = store.get_action(conn, action_id)
+    if action is None or (principal.kind == "agent" and action["agent_id"] != principal.agent["id"]):
+        raise ApiError(404, "not_found", "action not found")
+    return json_response(200, current_view(conn, action))
+
+
+@app.get("/v1/actions")
+def list_actions(
+    state: str | None = None,
+    limit: int = 20,
+    cursor: str | None = None,
+    principal: Principal = Depends(require_agent),
+    conn: sqlite3.Connection = Depends(swept_conn),
+) -> Response:
+    if state is not None and state not in ACTION_STATES:
+        raise invalid("state", f"state must be one of {', '.join(ACTION_STATES)}")
+    if not 1 <= limit <= 100:
+        raise invalid("limit", "limit must be 1 to 100")
+    before = _decode_cursor(cursor) if cursor else None
+    rows = store.list_actions(conn, principal.agent["id"], state, limit + 1, before)
+    page = rows[:limit]
+    next_cursor = _encode_cursor(page[-1]) if len(rows) > limit else None
+    return json_response(
+        200, {"actions": [current_view(conn, row) for row in page], "next_cursor": next_cursor}
+    )
