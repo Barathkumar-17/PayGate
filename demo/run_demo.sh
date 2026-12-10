@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # The three beats from 09-demo.md against a running server.
-# Needs AGENT_KEY and ADMIN_KEY. BASE_URL (or BASE) picks the server, default http://localhost:8000,
-# so the same script runs against a deployed instance.
+# Needs only ADMIN_KEY. The script provisions its own policy and agent through the admin API
+# and keeps the one-time agent key in memory, so a deployed instance is demoable with nothing
+# but the admin key, and no agent key is ever written to a log or the terminal.
+# BASE_URL (or BASE) picks the server, default http://localhost:8000. Every run uses a fresh
+# run id, so the demo can be repeated against the same database.
 # Exits 0 when every beat matches, non-zero naming the first beat that did not.
 set -u
 
 BASE="${BASE_URL:-${BASE:-http://localhost:8000}}"
 BASE="${BASE%/}"
 PYTHON="${PYTHON:-python}"
-: "${AGENT_KEY:?set AGENT_KEY to the key printed by python -m demo.seed}"
 : "${ADMIN_KEY:?set ADMIN_KEY to the PAYGATE_ADMIN_KEY the server runs with}"
+RUN="${DEMO_RUN_ID:-$(date +%s)-$RANDOM}"
+AGENT_NAME="claude-code-$RUN"
 
 BEAT=""
 fail() {
@@ -55,10 +59,22 @@ mock_calls() {
 call POST /mock/v1/_reset "$ADMIN_KEY"
 [ "$STATUS" = "200" ] || { echo "cannot reach $BASE or reset the mock (status '$STATUS')" >&2; exit 1; }
 
+# ---------------------------------------------------------------- setup
+BEAT="setup, demo policy and agent"
+call POST /v1/admin/policies "$ADMIN_KEY"   "{\"name\":\"demo-policy-$RUN\",\"currency\":\"USD\",\"max_amount_cents\":50000,\"window_cap_cents\":100000,\"window_seconds\":86400,\"require_approval_above_cents\":20000,\"max_risk_tier\":\"medium\",\"endpoint_allowlist\":[\"POST /v1/transfers\"],\"payee_allowlist\":[\"acct_vendor_a\",\"acct_vendor_b\"]}"
+expect "$STATUS" 201 "create policy"
+POLICY_ID="$(jget "$BODY" id)"
+call POST /v1/admin/agents "$ADMIN_KEY" "{\"name\":\"$AGENT_NAME\",\"policy_id\":\"$POLICY_ID\"}"
+expect "$STATUS" 201 "create agent"
+AGENT_KEY="$(jget "$BODY" api_key)"
+BODY=""
+[[ "$AGENT_KEY" == pgk_live_* ]] || fail "agent create returned no key"
+echo "$BEAT: run=$RUN policy=$POLICY_ID agent=$AGENT_NAME (key held in memory only)"
+
 # ---------------------------------------------------------------- beat 1
 BEAT="beat 1, over-cap denied"
 call POST /v1/actions "$AGENT_KEY" \
-  '{"client_action_id":"demo-over-cap-1","endpoint":"POST /v1/transfers","payee":"acct_vendor_a","amount_cents":75000,"currency":"USD","risk_tier":"low"}'
+  '{"client_action_id":"demo-over-cap-1-'"$RUN"'","endpoint":"POST /v1/transfers","payee":"acct_vendor_a","amount_cents":75000,"currency":"USD","risk_tier":"low"}'
 expect "$STATUS" 201 "status"
 expect "$(jget "$BODY" state)" denied "state"
 expect "$(jget "$BODY" decision.reason_code)" amount_cap_exceeded "reason_code"
@@ -70,7 +86,7 @@ echo "$BEAT: state=denied reason_code=amount_cap_exceeded message=\"$(jget "$BOD
 
 # ---------------------------------------------------------------- beat 2
 BEAT="beat 2, duplicate blocked"
-ORDER='{"client_action_id":"demo-order-4471-charge","endpoint":"POST /v1/transfers","payee":"acct_vendor_a","amount_cents":12000,"currency":"USD","risk_tier":"low"}'
+ORDER='{"client_action_id":"demo-order-4471-charge-'"$RUN"'","endpoint":"POST /v1/transfers","payee":"acct_vendor_a","amount_cents":12000,"currency":"USD","risk_tier":"low"}'
 call POST /v1/actions "$AGENT_KEY" "$ORDER"
 expect "$STATUS" 201 "first status"
 expect "$(jget "$BODY" state)" executed "first state"
@@ -94,7 +110,7 @@ echo "$BEAT: state=executed id=$FIRST_ID upstream_ref=$UPSTREAM_REF replay=X-Ide
 # ---------------------------------------------------------------- beat 3
 BEAT="beat 3, held, approved, receipt verified"
 call POST /v1/actions "$AGENT_KEY" \
-  '{"client_action_id":"demo-order-4472-charge","endpoint":"POST /v1/transfers","payee":"acct_vendor_b","amount_cents":30000,"currency":"USD","risk_tier":"low"}'
+  '{"client_action_id":"demo-order-4472-charge-'"$RUN"'","endpoint":"POST /v1/transfers","payee":"acct_vendor_b","amount_cents":30000,"currency":"USD","risk_tier":"low"}'
 expect "$STATUS" 201 "create status"
 expect "$(jget "$BODY" state)" awaiting_approval "create state"
 expect "$(jget "$BODY" approval.reasons)" '["requires_approval"]' "approval reasons"
@@ -108,7 +124,7 @@ expect "$(jget "$BODY" retry_after_ms)" 2000 "retry_after_ms"
 
 call GET "/v1/approvals?status=pending" "$ADMIN_KEY"
 SUMMARY="$("$PYTHON" -c 'import json,sys; print([a["summary"] for a in json.loads(sys.argv[1])["approvals"] if a["id"] == sys.argv[2]][0])' "$BODY" "$APPROVAL_ID")"
-expect "$SUMMARY" "claude-code asks to send 300.00 USD to acct_vendor_b via POST /v1/transfers, risk low" "summary"
+expect "$SUMMARY" "$AGENT_NAME asks to send 300.00 USD to acct_vendor_b via POST /v1/transfers, risk low" "summary"
 
 call POST "/v1/approvals/$APPROVAL_ID/approve" "$ADMIN_KEY" '{"decided_by":"barath","note":"invoice checked"}'
 expect "$STATUS" 200 "approve status"
