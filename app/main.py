@@ -512,6 +512,30 @@ def run_execution(
     return status, body
 
 
+def replay_existing(existing: sqlite3.Row, request_hash: str) -> Response:
+    """The idempotency contract from 03-api.md: same key and body replays, anything else is 409."""
+    if existing["request_hash"] != request_hash:
+        raise ApiError(
+            409,
+            "idempotency_conflict",
+            "client_action_id already used with a different request body",
+            {"action_id": existing["id"]},
+        )
+    if existing["response_status"] == 0:
+        raise ApiError(
+            409,
+            "state_conflict",
+            "the first request with this client_action_id is still in flight",
+            {"action_id": existing["id"], "retry_after_ms": 250},
+        )
+    return Response(
+        existing["response_body_json"].encode("utf-8"),
+        status_code=existing["response_status"],
+        media_type="application/json",
+        headers={"X-Idempotent-Replay": "true"},
+    )
+
+
 @app.post("/v1/actions")
 def create_action(
     principal: Principal = Depends(require_agent),
@@ -522,9 +546,30 @@ def create_action(
     assert agent is not None
     fields = parse_action_request(body)
     request_hash = hashlib.sha256(store.canonical_json(body).encode("utf-8")).hexdigest()
+    existing = store.get_action_by_client_id(conn, agent["id"], fields["client_action_id"])
+    if existing is not None:
+        return replay_existing(existing, request_hash)
+
     now_dt = store.utcnow()
     now = store.fmt_time(now_dt)
+    try:
+        return decide_new_action(conn, agent, fields, request_hash, now_dt, now)
+    except sqlite3.IntegrityError:
+        # Lost the race on uq_actions_agent_client: the winner's row is the action.
+        existing = store.get_action_by_client_id(conn, agent["id"], fields["client_action_id"])
+        if existing is None:
+            raise
+        return replay_existing(existing, request_hash)
 
+
+def decide_new_action(
+    conn: sqlite3.Connection,
+    agent: sqlite3.Row,
+    fields: dict[str, Any],
+    request_hash: str,
+    now_dt: Any,
+    now: str,
+) -> Response:
     with store.transaction(conn):
         policy_id = agent["policy_id"]
         active_policy = to_policy(store.get_policy(conn, policy_id) if policy_id else None)
