@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
+  container:
+    runs-on: ubuntu-latest
+    env:
+      PAYGATE_ADMIN_KEY: ci-admin-key
+      UPSTREAM_API_KEY: ci-upstream-key
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t paygate .
+
+      - name: Tests inside the container
+        run: docker run --rm --entrypoint pytest paygate -q -p no:cacheprovider
+
+      - name: Image runs as a non-root user
+        run: test "$(docker run --rm --entrypoint id paygate -u)" != "0"
+
+      - name: Start the container with boot seeding
+        run: |
+          echo "DEMO_AGENT_KEY=pgk_live_$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          source "$GITHUB_ENV"
+          docker run -d --name paygate -p 8000:8000 \
+            -e PAYGATE_ADMIN_KEY -e UPSTREAM_API_KEY -e DEMO_AGENT_KEY \
+            -e PAYGATE_SEED_ON_BOOT=1 paygate
+
+      - name: Wait for the Docker healthcheck
+        run: |
+          for _ in $(seq 1 30); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' paygate)"
+            echo "health: $status"
+            [ "$status" = "healthy" ] && exit 0
+            sleep 2
+          done
+          docker logs paygate
+          exit 1
+
+      - name: Demo against the container
+        run: |
+          AGENT_KEY="$DEMO_AGENT_KEY" ADMIN_KEY="$PAYGATE_ADMIN_KEY" \
+            BASE_URL=http://localhost:8000 PYTHON=python3 bash demo/run_demo.sh
+
+      - name: No key in the container log
+        run: |
+          docker logs paygate > container.log 2>&1
+          ! grep -q -e "$DEMO_AGENT_KEY" -e "$UPSTREAM_API_KEY" -e pgk_live_ container.log
+
+      - name: Container log
+        if: always()
+        run: docker logs paygate || true
