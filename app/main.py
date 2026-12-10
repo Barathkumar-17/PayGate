@@ -840,3 +840,48 @@ def deny(
     action = decide_approval(conn, approval_id, "denied", decided_by, note)
     approval = approvals.get(conn, approval_id)
     return json_response(200, action_view(action, stored_decision(action), approval))
+
+
+# ---------------------------------------------------------------- receipts
+
+
+@app.get("/v1/receipts/{receipt_id}")
+def get_receipt(
+    receipt_id: str,
+    principal: Principal = Depends(authenticate),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> Response:
+    row = conn.execute("SELECT * FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+    if row is None or (principal.kind == "agent" and row["agent_id"] != principal.agent["id"]):
+        raise ApiError(404, "not_found", "receipt not found")
+    # Spliced, not re-encoded: the payload goes out as the exact bytes that were signed.
+    body = (
+        '{"receipt":{"key_id":' + json.dumps(row["key_id"])
+        + ',"payload":' + row["payload_json"]
+        + ',"signature":' + json.dumps(row["signature"]) + "}}"
+    )
+    return Response(body.encode("utf-8"), media_type="application/json")
+
+
+@app.post("/v1/receipts/verify")
+def verify_receipt(
+    _: Principal = Depends(authenticate),
+    body: Any = Depends(json_body),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict[str, Any]:
+    if not isinstance(body, dict) or not isinstance(body.get("receipt"), dict):
+        raise bad_request("body must be an object with a receipt object")
+    result = receipts.verify(body["receipt"])
+    if result["reason"] == "signature_mismatch":
+        payload = body["receipt"]["payload"]
+        receipt_id = payload.get("receipt_id")
+        stored = (
+            conn.execute("SELECT payload_json FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+            if isinstance(receipt_id, str)
+            else None
+        )
+        if stored is not None:
+            field = receipts.first_differing_field(payload, stored["payload_json"])
+            if field is not None:
+                result["field"] = field
+    return result

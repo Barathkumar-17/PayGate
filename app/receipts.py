@@ -155,3 +155,34 @@ def envelope(row: sqlite3.Row) -> dict[str, Any]:
         "key_id": row["key_id"],
         "signature": row["signature"],
     }
+
+
+def verify(envelope: dict[str, Any]) -> dict[str, Any]:
+    """Steps 2 to 6 of the verify endpoint: a pure check on the bytes given."""
+    payload = envelope.get("payload")
+    key_id = envelope.get("key_id")
+    signature = envelope.get("signature")
+    if not isinstance(payload, dict) or not isinstance(key_id, str) or not isinstance(signature, str):
+        return {"valid": False, "reason": "malformed"}
+    for field in PAYLOAD_FIELDS:
+        if field not in payload:
+            return {"valid": False, "reason": "field_missing", "field": field}
+    if key_id not in _KEYS:
+        return {"valid": False, "reason": "unknown_key_id"}
+    expected = _sign_bytes(key_id, canonical(payload))
+    if not hmac.compare_digest(expected, signature.lower()):
+        return {"valid": False, "reason": "signature_mismatch"}
+    return {
+        "valid": True,
+        "reason": "ok",
+        "receipt_id": payload["receipt_id"],
+        "action_id": payload["action_id"],
+    }
+
+
+def first_differing_field(given: dict[str, Any], stored_json: str) -> str | None:
+    stored = json.loads(stored_json)
+    for key in sorted(set(given) | set(stored)):
+        if key not in given or key not in stored or given[key] != stored[key]:
+            return f"payload.{key}"
+    return None
