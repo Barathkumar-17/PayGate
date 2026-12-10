@@ -62,16 +62,25 @@ def expire_overdue(conn: sqlite3.Connection, now: str) -> list[str]:
     return expired
 
 
+_WITH_ACTION = (
+    "SELECT approvals.*, actions.client_action_id, actions.agent_id, agents.name AS agent_name,"
+    " actions.endpoint, actions.payee, actions.amount_cents, actions.currency,"
+    " actions.risk_tier"
+    " FROM approvals JOIN actions ON actions.id = approvals.action_id"
+    " JOIN agents ON agents.id = actions.agent_id"
+)
+
+
 def list_with_actions(conn: sqlite3.Connection, status: str, limit: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT approvals.*, actions.client_action_id, actions.agent_id, agents.name AS agent_name,"
-        " actions.endpoint, actions.payee, actions.amount_cents, actions.currency,"
-        " actions.risk_tier"
-        " FROM approvals JOIN actions ON actions.id = approvals.action_id"
-        " JOIN agents ON agents.id = actions.agent_id"
-        " WHERE approvals.status = ? ORDER BY approvals.requested_at, approvals.id LIMIT ?",
+        f"{_WITH_ACTION} WHERE approvals.status = ?"
+        " ORDER BY approvals.requested_at, approvals.id LIMIT ?",
         (status, limit),
     ).fetchall()
+
+
+def get_with_action(conn: sqlite3.Connection, approval_id: str) -> sqlite3.Row | None:
+    return conn.execute(f"{_WITH_ACTION} WHERE approvals.id = ?", (approval_id,)).fetchone()
 
 
 def format_major(amount_cents: int) -> str:

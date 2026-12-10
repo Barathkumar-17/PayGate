@@ -147,8 +147,33 @@ def agent_name_taken(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute("SELECT 1 FROM agents WHERE name = ?", (name,)).fetchone() is not None
 
 
+# last_action_at is derived, not stored, so it can never drift from the actions table.
+_AGENT_WITH_ACTIVITY = (
+    "SELECT agents.*, (SELECT MAX(created_at) FROM actions WHERE actions.agent_id = agents.id)"
+    " AS last_action_at FROM agents"
+)
+
+
 def list_agents(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT * FROM agents ORDER BY created_at, id").fetchall()
+    return conn.execute(f"{_AGENT_WITH_ACTIVITY} ORDER BY created_at, id").fetchall()
+
+
+def get_agent_with_activity(conn: sqlite3.Connection, agent_id: str) -> sqlite3.Row | None:
+    return conn.execute(f"{_AGENT_WITH_ACTIVITY} WHERE id = ?", (agent_id,)).fetchone()
+
+
+def set_agent_status(conn: sqlite3.Connection, agent_id: str, status: str, now: str) -> bool:
+    """Unconditional on the old status, which is what makes disable and enable idempotent.
+    False means no such agent. Caller holds the transaction."""
+    cursor = conn.execute(
+        "UPDATE agents SET status = ?, updated_at = ? WHERE id = ?", (status, now, agent_id)
+    )
+    return cursor.rowcount == 1
+
+
+def list_policies(conn: sqlite3.Connection) -> list[dict[str, object]]:
+    rows = conn.execute("SELECT * FROM policies ORDER BY created_at, rowid").fetchall()
+    return [policy_from_row(row) for row in rows]
 
 
 def insert_action(conn: sqlite3.Connection, fields: dict[str, object], now: str) -> str:
