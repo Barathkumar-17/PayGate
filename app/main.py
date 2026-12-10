@@ -125,18 +125,14 @@ def recover_at_startup() -> None:
             for action_id in failed:
                 # An interrupted first request never stored its response; give replays the
                 # same failure body a live upstream failure would have produced.
-                conn.execute(
-                    "UPDATE actions SET response_status = 502, response_body_json = ?"
-                    " WHERE id = ? AND response_status = 0",
-                    (
-                        store.canonical_json(
-                            error_body(
-                                "upstream_error",
-                                "the money-moving API did not settle the transfer",
-                                {"action_id": action_id},
-                            )
-                        ),
-                        action_id,
+                store.store_response_if_missing(
+                    conn,
+                    action_id,
+                    502,
+                    error_body(
+                        "upstream_error",
+                        "the money-moving API did not settle the transfer",
+                        {"action_id": action_id},
                     ),
                 )
     finally:
@@ -938,7 +934,7 @@ def get_receipt(
     principal: Principal = Depends(authenticate),
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> Response:
-    row = conn.execute("SELECT * FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+    row = store.get_receipt(conn, receipt_id)
     if row is None or (principal.kind == "agent" and row["agent_id"] != principal.agent["id"]):
         raise ApiError(404, "not_found", "receipt not found")
     # Spliced, not re-encoded: the payload goes out as the exact bytes that were signed.
@@ -962,11 +958,7 @@ def verify_receipt(
     if result["reason"] == "signature_mismatch":
         payload = body["receipt"]["payload"]
         receipt_id = payload.get("receipt_id")
-        stored = (
-            conn.execute("SELECT payload_json FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
-            if isinstance(receipt_id, str)
-            else None
-        )
+        stored = store.get_receipt(conn, receipt_id) if isinstance(receipt_id, str) else None
         if stored is not None:
             field = receipts.first_differing_field(payload, stored["payload_json"])
             if field is not None:

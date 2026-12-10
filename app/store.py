@@ -211,6 +211,20 @@ def store_response(
     )
 
 
+def store_response_if_missing(
+    conn: sqlite3.Connection, action_id: str, status: int, body: dict[str, object]
+) -> None:
+    conn.execute(
+        "UPDATE actions SET response_status = ?, response_body_json = ?"
+        " WHERE id = ? AND response_status = 0",
+        (status, canonical_json(body), action_id),
+    )
+
+
+def get_receipt(conn: sqlite3.Connection, receipt_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+
+
 def canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
