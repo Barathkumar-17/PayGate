@@ -477,7 +477,12 @@ def action_view(
 
 
 def run_execution(
-    conn: sqlite3.Connection, action_id: str, from_state: str, decision: dict[str, Any]
+    conn: sqlite3.Connection,
+    action_id: str,
+    from_state: str,
+    decision: dict[str, Any],
+    *,
+    first_response: bool,
 ) -> tuple[int, dict[str, Any]]:
     """One upstream call for a committed `allowed` or `approved` action, then the final state.
 
@@ -512,15 +517,21 @@ def run_execution(
         if moved != 1:
             raise ApiError(409, "state_conflict", "action changed state during execution")
         action = store.get_action(conn, action_id)
-        if result.settled:
-            status, body = 201, action_view(action, decision)
+        approval = approvals.get(conn, action["approval_id"]) if action["approval_id"] else None
+        if not first_response:
+            # After a human decision the caller gets the action object; the stored first
+            # response (the awaiting_approval body) stays what a replay returns.
+            status, body = 200, action_view(action, decision, approval)
+        elif result.settled:
+            status, body = 201, action_view(action, decision, approval)
         else:
             status, body = 502, error_body(
                 "upstream_error",
                 "the money-moving API did not settle the transfer",
                 {"action_id": action_id},
             )
-        store.store_response(conn, action_id, status, body)
+        if first_response:
+            store.store_response(conn, action_id, status, body)
     log_event("action_" + action["state"], action_id, action["state"])
     return status, body
 
@@ -637,7 +648,9 @@ def decide_new_action(
     log_event("action_decided", action_id, action["state"], reason_code=decision.reason_code)
     if action["state"] != "allowed":
         return json_response(201, response)
-    status, response = run_execution(conn, action_id, "allowed", response["decision"])
+    status, response = run_execution(
+        conn, action_id, "allowed", response["decision"], first_response=True
+    )
     return json_response(status, response)
 
 
@@ -683,3 +696,68 @@ def list_approvals(
             }
         )
     return {"approvals": entries}
+
+
+def parse_decision_body(body: Any) -> tuple[str, str | None]:
+    body = require_object(body, {"decided_by", "note"})
+    decided_by = take_str(body, "decided_by", max_len=64)
+    note = take_str(body, "note", required=False, min_len=0, max_len=280)
+    return decided_by, note
+
+
+def stored_decision(action: sqlite3.Row) -> dict[str, Any]:
+    # A decision is never re-evaluated: the one in the first response is the decision.
+    return json.loads(action["response_body_json"])["decision"]
+
+
+def decide_approval(
+    conn: sqlite3.Connection, approval_id: str, verdict: str, decided_by: str, note: str | None
+) -> sqlite3.Row:
+    """Steps 1 to 5 of 05-approvals.md for approve and deny, in one transaction. Returns the
+    action row after its conditional update."""
+    now = store.fmt_time(store.utcnow())
+    with store.transaction(conn):
+        approval = approvals.get(conn, approval_id)
+        if approval is None:
+            raise ApiError(404, "not_found", "approval not found")
+        if approval["status"] != "pending":
+            raise ApiError(
+                409,
+                "approval_not_pending",
+                "approval is not pending",
+                {"status": approval["status"]},
+            )
+        if not approvals.decide(conn, approval_id, verdict, now, decided_by, note):
+            current = approvals.get(conn, approval_id)
+            raise ApiError(
+                409,
+                "approval_not_pending",
+                "approval is not pending",
+                {"status": current["status"] if current else "unknown"},
+            )
+        fields: dict[str, Any] = {"decided_at": now}
+        if verdict == "denied":
+            fields["reason_code"] = "approval_denied"
+        moved = store.transition(
+            conn, approval["action_id"], "awaiting_approval", verdict, now, **fields
+        )
+        if moved != 1:
+            raise ApiError(409, "state_conflict", "action is no longer awaiting approval")
+        action = store.get_action(conn, approval["action_id"])
+    log_event("approval_" + verdict, action["id"], action["state"])
+    return action
+
+
+@app.post("/v1/approvals/{approval_id}/approve")
+def approve(
+    approval_id: str,
+    _: Principal = Depends(require_admin),
+    body: Any = Depends(json_body),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> Response:
+    decided_by, note = parse_decision_body(body)
+    action = decide_approval(conn, approval_id, "approved", decided_by, note)
+    status, response = run_execution(
+        conn, action["id"], "approved", stored_decision(action), first_response=False
+    )
+    return json_response(status, response)

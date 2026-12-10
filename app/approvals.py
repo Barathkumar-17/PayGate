@@ -24,6 +24,23 @@ def get(conn: sqlite3.Connection, approval_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
 
 
+def decide(
+    conn: sqlite3.Connection,
+    approval_id: str,
+    status: str,
+    now: str,
+    decided_by: str,
+    note: str | None,
+) -> bool:
+    """Conditional pending -> approved/denied. False means another decision got there first."""
+    cursor = conn.execute(
+        "UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, decision_note = ?"
+        " WHERE id = ? AND status = 'pending'",
+        (status, now, decided_by, note, approval_id),
+    )
+    return cursor.rowcount == 1
+
+
 def list_with_actions(conn: sqlite3.Connection, status: str, limit: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT approvals.*, actions.client_action_id, actions.agent_id, agents.name AS agent_name,"
