@@ -1,0 +1,27 @@
+# Render Blueprint: New > Blueprint, pick this repo. Free plan has no persistent disk, so the
+# SQLite file is ephemeral; the container reseeds the demo data on every boot with an empty DB.
+services:
+  - type: web
+    name: paygate
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Secrets: entered in the Render dashboard at creation, never stored in this file.
+      - key: PAYGATE_ADMIN_KEY
+        sync: false
+      - key: DEMO_AGENT_KEY
+        sync: false
+      - key: PAYGATE_RECEIPT_KEYS
+        sync: false
+      # Nobody outside the process ever needs this one, so Render generates it.
+      - key: UPSTREAM_API_KEY
+        generateValue: true
+      - key: PAYGATE_RECEIPT_KEY_ID
+        value: k1
+      - key: PAYGATE_SEED_ON_BOOT
+        value: "1"
+      - key: APPROVAL_TTL_SECONDS
+        value: "900"

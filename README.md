@@ -95,6 +95,22 @@ docker run --rm --entrypoint pytest paygate -q -p no:cacheprovider
 AGENT_KEY=$DEMO_AGENT_KEY ADMIN_KEY=$PAYGATE_ADMIN_KEY BASE_URL=http://localhost:8000 bash demo/run_demo.sh
 ```
 
+## Deploy on Render
+
+`render.yaml` is a Render Blueprint: a free Docker web service, health check on `/healthz`, auto deploy on push. In Render choose **New > Blueprint**, pick this repository, and fill in the secrets it asks for:
+
+- `PAYGATE_ADMIN_KEY`: any long random string.
+- `DEMO_AGENT_KEY`: `pgk_live_` plus 32 lowercase hex characters, for example from `python -c "import secrets; print('pgk_live_' + secrets.token_hex(16))"`.
+- `PAYGATE_RECEIPT_KEYS`: `{"k1":"<64 hex>"}`, or leave it empty to use a generated key that lasts until the next restart.
+
+The free plan has no persistent disk, so the database resets on every redeploy or sleep, and the container reseeds the demo data on boot. The service sleeps when idle; the first request after a nap is slow. Run the demo against it with:
+
+```bash
+AGENT_KEY=$DEMO_AGENT_KEY ADMIN_KEY=$PAYGATE_ADMIN_KEY BASE_URL=https://<your-service>.onrender.com bash demo/run_demo.sh
+```
+
+The demo uses fixed `client_action_id` values, so it passes once per fresh database; a second run replays the first and fails beat 2 by design.
+
 ## Configuration
 
 | Variable | Default | Meaning |
