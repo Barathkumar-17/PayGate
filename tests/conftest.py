@@ -1,4 +1,5 @@
 import importlib
+import sqlite3
 import sys
 from collections.abc import Iterator
 
@@ -37,3 +38,50 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> dict[str, str]:
 def client(env: dict[str, str]) -> Iterator[TestClient]:
     with TestClient(_fresh_app()) as test_client:
         yield test_client
+
+
+DEMO_POLICY = {
+    "name": "demo-policy",
+    "currency": "USD",
+    "max_amount_cents": 50000,
+    "window_cap_cents": 100000,
+    "window_seconds": 86400,
+    "require_approval_above_cents": 20000,
+    "max_risk_tier": "medium",
+    "endpoint_allowlist": ["POST /v1/transfers"],
+    "payee_allowlist": ["acct_vendor_a", "acct_vendor_b"],
+}
+
+
+@pytest.fixture
+def admin() -> dict[str, str]:
+    return {"Authorization": f"Bearer {ADMIN_KEY}"}
+
+
+@pytest.fixture
+def db(env: dict[str, str]) -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(env["PAYGATE_DB_PATH"], isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    yield conn
+    conn.close()
+
+
+@pytest.fixture
+def demo_policy(client: TestClient, admin: dict[str, str]) -> dict:
+    response = client.post("/v1/admin/policies", json=DEMO_POLICY, headers=admin)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+@pytest.fixture
+def demo_agent(client: TestClient, admin: dict[str, str], demo_policy: dict) -> dict:
+    response = client.post(
+        "/v1/admin/agents", json={"name": "claude-code", "policy_id": demo_policy["id"]}, headers=admin
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    return {
+        "id": body["id"],
+        "api_key": body["api_key"],
+        "headers": {"Authorization": f"Bearer {body['api_key']}"},
+    }

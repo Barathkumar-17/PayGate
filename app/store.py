@@ -1,5 +1,6 @@
 """SQLite access: connections, schema, ids, timestamps and conditional state updates."""
 
+import json
 import os
 import secrets
 import sqlite3
@@ -75,3 +76,76 @@ def transition(
         f"UPDATE actions SET {', '.join(assignments)} WHERE id = ? AND state = ?", params
     )
     return cursor.rowcount
+
+
+
+def policy_from_row(row: sqlite3.Row) -> dict[str, object]:
+    policy = dict(row)
+    policy["endpoint_allowlist"] = json.loads(row["endpoint_allowlist"])
+    policy["payee_allowlist"] = json.loads(row["payee_allowlist"])
+    policy["enabled"] = bool(row["enabled"])
+    return policy
+
+
+def insert_policy(conn: sqlite3.Connection, fields: dict[str, object], now: str) -> str:
+    policy_id = new_id("pol")
+    conn.execute(
+        "INSERT INTO policies (id, name, currency, max_amount_cents, window_cap_cents,"
+        " window_seconds, require_approval_above_cents, max_risk_tier, endpoint_allowlist,"
+        " payee_allowlist, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            policy_id,
+            fields["name"],
+            fields.get("currency", "USD"),
+            fields["max_amount_cents"],
+            fields["window_cap_cents"],
+            fields["window_seconds"],
+            fields["require_approval_above_cents"],
+            fields["max_risk_tier"],
+            json.dumps(fields["endpoint_allowlist"]),
+            json.dumps(fields["payee_allowlist"]),
+            now,
+            now,
+        ),
+    )
+    return policy_id
+
+
+def get_policy(conn: sqlite3.Connection, policy_id: str) -> dict[str, object] | None:
+    row = conn.execute("SELECT * FROM policies WHERE id = ?", (policy_id,)).fetchone()
+    return policy_from_row(row) if row else None
+
+
+def insert_agent(
+    conn: sqlite3.Connection,
+    name: str,
+    policy_id: str | None,
+    key_prefix: str,
+    key_hash: str,
+    now: str,
+) -> str:
+    agent_id = new_id("agt")
+    conn.execute(
+        "INSERT INTO agents (id, name, api_key_prefix, api_key_hash, policy_id, created_at,"
+        " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (agent_id, name, key_prefix, key_hash, policy_id, now, now),
+    )
+    return agent_id
+
+
+def get_agent(conn: sqlite3.Connection, agent_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone()
+
+
+def find_agent_by_prefix(conn: sqlite3.Connection, key_prefix: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM agents WHERE api_key_prefix = ?", (key_prefix,)
+    ).fetchone()
+
+
+def agent_name_taken(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute("SELECT 1 FROM agents WHERE name = ?", (name,)).fetchone() is not None
+
+
+def list_agents(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM agents ORDER BY created_at, id").fetchall()
