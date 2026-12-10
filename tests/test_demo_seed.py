@@ -61,3 +61,30 @@ def test_mock_reset_clears_calls(client, admin):
 
 def test_mock_reset_requires_admin_key(client):
     assert client.post("/mock/v1/_reset", headers={"X-Upstream-Key": UPSTREAM_KEY}).status_code == 401
+
+
+DEMO_KEY = "pgk_live_" + "ab" * 16
+
+
+def test_seed_with_supplied_key_stores_only_its_hash_and_never_prints_it(client, db, capsys, monkeypatch):
+    monkeypatch.setenv("DEMO_AGENT_KEY", DEMO_KEY)
+    assert _seed_module().main([]) == 0
+    out = capsys.readouterr()
+    assert DEMO_KEY not in out.out + out.err
+    agent = db.execute("SELECT * FROM agents WHERE name = 'claude-code'").fetchone()
+    assert agent["api_key_hash"] == hashlib.sha256(DEMO_KEY.encode("utf-8")).hexdigest()
+    response = client.get("/v1/actions", headers={"Authorization": f"Bearer {DEMO_KEY}"})
+    assert response.status_code == 200
+
+
+def test_seed_if_empty_is_a_no_op_on_a_seeded_database(client, db, capsys, monkeypatch):
+    monkeypatch.setenv("DEMO_AGENT_KEY", DEMO_KEY)
+    seed = _seed_module()
+    assert seed.main(["--if-empty"]) == 0
+    assert seed.main(["--if-empty"]) == 0
+    assert db.execute("SELECT count(*) FROM agents").fetchone()[0] == 1
+
+
+def test_seed_rejects_a_malformed_supplied_key(client, monkeypatch):
+    monkeypatch.setenv("DEMO_AGENT_KEY", "not-a-key")
+    assert _seed_module().main([]) != 0
