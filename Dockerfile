@@ -18,6 +18,7 @@ RUN pip install -r requirements.txt \
 COPY app ./app
 COPY demo ./demo
 COPY tests ./tests
+COPY pytest.ini .
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/paygate-entrypoint
 
 USER paygate
