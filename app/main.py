@@ -17,7 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import logging
 
-from app import config, executor, mock_upstream, policy, store
+from app import approvals, config, executor, mock_upstream, policy, store
 
 AGENT_KEY_PATTERN = re.compile(r"^pgk_live_[0-9a-f]{32}$")
 AGENT_KEY_PREFIX_LEN = 17
@@ -439,7 +439,20 @@ def execution_view(action: sqlite3.Row) -> dict[str, Any] | None:
     }
 
 
-def action_view(action: sqlite3.Row, decision: dict[str, Any]) -> dict[str, Any]:
+def approval_view(approval: sqlite3.Row | None) -> dict[str, Any] | None:
+    if approval is None:
+        return None
+    return {
+        "id": approval["id"],
+        "status": approval["status"],
+        "expires_at": approval["expires_at"],
+        "reasons": json.loads(approval["reasons_json"]),
+    }
+
+
+def action_view(
+    action: sqlite3.Row, decision: dict[str, Any], approval: sqlite3.Row | None = None
+) -> dict[str, Any]:
     view = {
         "id": action["id"],
         "client_action_id": action["client_action_id"],
@@ -452,7 +465,7 @@ def action_view(action: sqlite3.Row, decision: dict[str, Any]) -> dict[str, Any]
         "currency": action["currency"],
         "risk_tier": action["risk_tier"],
         "decision": decision,
-        "approval": None,
+        "approval": approval_view(approval),
         "execution": execution_view(action),
         "receipt": None,
         "created_at": action["created_at"],
@@ -599,6 +612,13 @@ def decide_new_action(
             reserved,
             now_dt,
         )
+        extra: dict[str, Any] = {}
+        approval = None
+        if decision.outcome == "allow_with_approval":
+            expires_at = store.fmt_time(now_dt + timedelta(seconds=config.APPROVAL_TTL_SECONDS))
+            approval_id = approvals.create(conn, action_id, decision.reasons, now, expires_at)
+            approval = approvals.get(conn, approval_id)
+            extra = {"approval_id": approval_id, "expires_at": expires_at}
         store.transition(
             conn,
             action_id,
@@ -607,9 +627,10 @@ def decide_new_action(
             now,
             reason_code=decision.reason_code,
             decided_at=now,
+            **extra,
         )
         action = store.get_action(conn, action_id)
-        response = action_view(action, decision_view(decision, now))
+        response = action_view(action, decision_view(decision, now), approval)
         # An allowed action's first response is the execution result, stored after the call.
         if action["state"] != "allowed":
             store.store_response(conn, action_id, 201, response)
@@ -618,3 +639,47 @@ def decide_new_action(
         return json_response(201, response)
     status, response = run_execution(conn, action_id, "allowed", response["decision"])
     return json_response(status, response)
+
+
+# ---------------------------------------------------------------- approvals
+
+APPROVAL_STATUSES = ("pending", "approved", "denied", "expired")
+
+
+@app.get("/v1/approvals")
+def list_approvals(
+    status: str = "pending",
+    limit: int = 20,
+    _: Principal = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict[str, Any]:
+    if status not in APPROVAL_STATUSES:
+        raise invalid("status", f"status must be one of {', '.join(APPROVAL_STATUSES)}")
+    if not 1 <= limit <= 100:
+        raise invalid("limit", "limit must be 1 to 100")
+    entries = []
+    for row in approvals.list_with_actions(conn, status, limit):
+        entries.append(
+            {
+                "id": row["id"],
+                "status": row["status"],
+                "action": {
+                    "id": row["action_id"],
+                    "client_action_id": row["client_action_id"],
+                    "agent_id": row["agent_id"],
+                    "agent_name": row["agent_name"],
+                    "endpoint": row["endpoint"],
+                    "payee": row["payee"],
+                    "amount_cents": row["amount_cents"],
+                    "currency": row["currency"],
+                    "risk_tier": row["risk_tier"],
+                },
+                "summary": approvals.summary(row),
+                "reasons": json.loads(row["reasons_json"]),
+                "requested_at": row["requested_at"],
+                "expires_at": row["expires_at"],
+                "approve_url": f"/v1/approvals/{row['id']}/approve",
+                "deny_url": f"/v1/approvals/{row['id']}/deny",
+            }
+        )
+    return {"approvals": entries}
