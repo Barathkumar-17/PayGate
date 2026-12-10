@@ -1,4 +1,4 @@
-"""Approval records: creation, and (from later tasks) human decisions and expiry. 05-approvals.md."""
+"""Approval records: creation, and human decisions and expiry."""
 
 import json
 import sqlite3
@@ -42,7 +42,7 @@ def decide(
 
 
 def expire_overdue(conn: sqlite3.Connection, now: str) -> list[str]:
-    """The expiry sweep from 05-approvals.md. Idempotent: a second run at the same `now` finds
+    """The expiry sweep. Idempotent: a second run at the same `now` finds
     nothing. Caller holds the transaction. Returns the action ids it expired."""
     expired = [
         row["id"]

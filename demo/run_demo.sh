@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The three beats from 09-demo.md against a running server.
+# The three demo beats against a running server.
 # Needs only ADMIN_KEY. The script provisions its own policy and agent through the admin API
 # and keeps the one-time agent key in memory, so a deployed instance is demoable with nothing
 # but the admin key, and no agent key is ever written to a log or the terminal.

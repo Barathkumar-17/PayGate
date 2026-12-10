@@ -1,4 +1,4 @@
-"""In-process stand-in for the money-moving API, mounted at /mock. Specified in 09-demo.md.
+"""In-process stand-in for the money-moving API, mounted at /mock.
 
 State is in memory on purpose: it is a demo double, and a restart starting from zero is fine.
 """

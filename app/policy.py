@@ -1,4 +1,4 @@
-"""Pure policy decision, implementing 04-policy.md.
+"""Pure policy decision: no I/O and no clock.
 
 No database, no clock, no HTTP: everything the decision depends on is passed in,
 so the same inputs always produce the same Decision.

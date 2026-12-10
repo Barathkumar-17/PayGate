@@ -1,4 +1,4 @@
-"""Seed the demo policy and agent from 09-demo.md. Run with `python -m demo.seed`.
+"""Seed the demo policy and agent. Run with `python -m demo.seed`.
 
 Prints the agent key exactly once, as AGENT_KEY=..., so a shell can capture it.
 """

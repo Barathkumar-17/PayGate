@@ -288,7 +288,7 @@ def receipt_id_for_action(conn: sqlite3.Connection, action_id: str) -> str | Non
 
 
 def recover_interrupted(conn: sqlite3.Connection, now: str, stale_before: str) -> list[str]:
-    """Startup sweep from 01-architecture.md. Never re-executes: after an unknown upstream
+    """Startup sweep. Never re-executes: after an unknown upstream
     outcome a second call is exactly the double payment this service exists to prevent.
     Returns the ids it failed. Caller holds the transaction."""
     failed = [

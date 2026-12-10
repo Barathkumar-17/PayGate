@@ -1,4 +1,4 @@
-"""Receipt canonicalisation, signing and verification. 06-receipts.md.
+"""Receipt canonicalisation, signing and verification.
 
 The only module that holds the signing keys. They are loaded once at import and never leave
 this process: no endpoint, log line, error or receipt contains one.

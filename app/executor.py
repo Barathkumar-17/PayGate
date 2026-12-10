@@ -1,6 +1,6 @@
 """The only module that holds the upstream credential and the only one that calls upstream.
 
-01-architecture.md: the agent never holds, receives or can use this key. Keeping every
+The agent never holds, receives or can use this key. Keeping every
 read of it in this file makes that boundary a single grep.
 """
 

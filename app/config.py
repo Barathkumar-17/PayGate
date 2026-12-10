@@ -1,7 +1,7 @@
 """Process configuration, read once from the environment at import.
 
 The upstream credential is deliberately absent: app/executor.py is the only
-module allowed to read it, so the boundary in 01-architecture.md stays greppable.
+module allowed to read it, so the boundary stays greppable.
 """
 
 import os

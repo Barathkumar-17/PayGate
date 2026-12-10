@@ -696,7 +696,7 @@ def run_execution(
 
 
 def replay_existing(existing: sqlite3.Row, request_hash: str) -> Response:
-    """The idempotency contract from 03-api.md: same key and body replays, anything else is 409."""
+    """The idempotency contract: same key and body replays, anything else is 409."""
     if existing["request_hash"] != request_hash:
         raise ApiError(
             409,
@@ -916,7 +916,7 @@ def current_view(conn: sqlite3.Connection, action: sqlite3.Row) -> dict[str, Any
 def decide_approval(
     conn: sqlite3.Connection, approval_id: str, verdict: str, decided_by: str, note: str | None
 ) -> sqlite3.Row:
-    """Steps 1 to 5 of 05-approvals.md for approve and deny, in one transaction. Returns the
+    """Approve and deny share these steps, in one transaction. Returns the
     action row after its conditional update."""
     now = store.fmt_time(store.utcnow())
     action: sqlite3.Row | None = None

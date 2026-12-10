@@ -10,3 +10,10 @@ dev_receipt.key
 __pycache__/
 .pytest_cache/
 AGENTS.md
+*.db-journal
+*.log
+node_modules/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
