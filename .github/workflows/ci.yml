@@ -33,13 +33,8 @@ jobs:
       - name: Image runs as a non-root user
         run: test "$(docker run --rm --entrypoint id paygate -u)" != "0"
 
-      - name: Start the container with boot seeding
-        run: |
-          export DEMO_AGENT_KEY="pgk_live_$(openssl rand -hex 16)"
-          echo "DEMO_AGENT_KEY=$DEMO_AGENT_KEY" >> "$GITHUB_ENV"
-          docker run -d --name paygate -p 8000:8000 \
-            -e PAYGATE_ADMIN_KEY -e UPSTREAM_API_KEY -e DEMO_AGENT_KEY \
-            -e PAYGATE_SEED_ON_BOOT=1 paygate
+      - name: Start the container
+        run: docker run -d --name paygate -p 8000:8000 -e PAYGATE_ADMIN_KEY -e UPSTREAM_API_KEY paygate
 
       - name: Wait for the Docker healthcheck
         run: |
@@ -52,15 +47,19 @@ jobs:
           docker logs paygate
           exit 1
 
-      - name: Demo against the container
+      - name: Demo against the container, with only the admin key
         run: |
-          AGENT_KEY="$DEMO_AGENT_KEY" ADMIN_KEY="$PAYGATE_ADMIN_KEY" \
-            BASE_URL=http://localhost:8000 PYTHON=python3 bash demo/run_demo.sh
+          set -o pipefail
+          ADMIN_KEY="$PAYGATE_ADMIN_KEY" BASE_URL=http://localhost:8000 PYTHON=python3 \
+            bash demo/run_demo.sh | tee demo.log
 
-      - name: No key in the container log
+      - name: Demo runs again against the same database
+        run: ADMIN_KEY="$PAYGATE_ADMIN_KEY" BASE_URL=http://localhost:8000 PYTHON=python3 bash demo/run_demo.sh
+
+      - name: No key in the container log or the demo output
         run: |
           docker logs paygate > container.log 2>&1
-          ! grep -q -e "$DEMO_AGENT_KEY" -e "$UPSTREAM_API_KEY" -e pgk_live_ container.log
+          ! grep -q -e "$UPSTREAM_API_KEY" -e pgk_live_ container.log demo.log
 
       - name: Container log
         if: always()

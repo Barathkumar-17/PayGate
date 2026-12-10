@@ -1,13 +1,8 @@
-"""Seed the demo policy and agent from 09-demo.md.
+"""Seed the demo policy and agent from 09-demo.md. Run with `python -m demo.seed`.
 
-    python -m demo.seed              create them, print the generated agent key once
-    python -m demo.seed --if-empty   do nothing when the database already has a policy
-
-With DEMO_AGENT_KEY set (a deployed demo), that key is used and never printed: the operator
-already holds it, and a key must not reach a log.
+Prints the agent key exactly once, as AGENT_KEY=..., so a shell can capture it.
 """
 
-import os
 import sqlite3
 import sys
 
@@ -28,36 +23,24 @@ DEMO_POLICY = {
 DEMO_AGENT_NAME = "claude-code"
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if_empty = "--if-empty" in args
-    supplied_key = os.environ.get("DEMO_AGENT_KEY") or None
+def main() -> int:
     store.init_db(config.DB_PATH)
     conn = store.connect(config.DB_PATH)
     now = store.fmt_time(store.utcnow())
     try:
         with store.transaction(conn):
-            if if_empty and store.has_policies(conn):
-                print("database already seeded; nothing to do")
-                return 0
             policy_id = store.insert_policy(conn, DEMO_POLICY, now)
-            _, api_key = issue_agent(conn, DEMO_AGENT_NAME, policy_id, now, supplied_key)
+            _, api_key = issue_agent(conn, DEMO_AGENT_NAME, policy_id, now)
     except sqlite3.IntegrityError:
         print(
             "demo policy or agent already exists; remove the database to reseed",
             file=sys.stderr,
         )
         return 1
-    except ValueError as exc:
-        print(f"DEMO_AGENT_KEY rejected: {exc}", file=sys.stderr)
-        return 1
     finally:
         conn.close()
     print(f"POLICY_ID={policy_id}")
-    if supplied_key is None:
-        print(f"AGENT_KEY={api_key}")
-    else:
-        print("AGENT_KEY is the DEMO_AGENT_KEY you supplied")
+    print(f"AGENT_KEY={api_key}")
     return 0
 
 

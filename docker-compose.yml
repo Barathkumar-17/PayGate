@@ -11,8 +11,6 @@ services:
       PAYGATE_RECEIPT_KEYS: ${PAYGATE_RECEIPT_KEYS:-}
       PAYGATE_RECEIPT_KEY_ID: ${PAYGATE_RECEIPT_KEY_ID:-k1}
       APPROVAL_TTL_SECONDS: ${APPROVAL_TTL_SECONDS:-900}
-      PAYGATE_SEED_ON_BOOT: ${PAYGATE_SEED_ON_BOOT:-1}
-      DEMO_AGENT_KEY: ${DEMO_AGENT_KEY:-}
     volumes:
       # SQLite file and the development receipt key both live here, so a restart keeps
       # every action and every old receipt still verifies.

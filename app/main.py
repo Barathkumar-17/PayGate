@@ -416,25 +416,15 @@ def create_policy(
 
 
 def issue_agent(
-    conn: sqlite3.Connection,
-    name: str,
-    policy_id: str | None,
-    now: str,
-    supplied_key: str | None = None,
+    conn: sqlite3.Connection, name: str, policy_id: str | None, now: str
 ) -> tuple[str, str]:
     """Create an agent and its key. The key is returned to the caller once and only its
-    prefix and hash are stored. Caller holds the transaction. A supplied key (the deployed
-    demo seed) is stored the same way and never regenerated."""
+    prefix and hash are stored. Caller holds the transaction."""
 
     def insert(api_key: str) -> str:
         return store.insert_agent(
             conn, name, policy_id, api_key[:AGENT_KEY_PREFIX_LEN], _hash_key(api_key), now
         )
-
-    if supplied_key is not None:
-        if not AGENT_KEY_PATTERN.match(supplied_key):
-            raise ValueError("agent key must be pgk_live_ followed by 32 lowercase hex characters")
-        return insert(supplied_key), supplied_key
 
     api_key = "pgk_live_" + secrets.token_hex(16)
     try:

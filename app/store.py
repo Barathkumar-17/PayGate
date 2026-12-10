@@ -143,10 +143,6 @@ def find_agent_by_prefix(conn: sqlite3.Connection, key_prefix: str) -> sqlite3.R
     ).fetchone()
 
 
-def has_policies(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM policies LIMIT 1").fetchone() is not None
-
-
 def agent_name_taken(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute("SELECT 1 FROM agents WHERE name = ?", (name,)).fetchone() is not None
 
