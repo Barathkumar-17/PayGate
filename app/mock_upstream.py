@@ -90,3 +90,15 @@ def stats(request: Request) -> JSONResponse:
         return _error(401, "upstream_auth_required")
     with _lock:
         return JSONResponse({"calls": _calls, "transfers": len(_transfers)})
+
+
+@router.post("/v1/_reset")
+def reset(request: Request) -> JSONResponse:
+    global _calls
+    if not _is_admin(request):
+        return _error(401, "upstream_auth_required")
+    with _lock:
+        _transfers.clear()
+        _by_idempotency_key.clear()
+        _calls = 0
+    return JSONResponse({"calls": 0, "transfers": 0})

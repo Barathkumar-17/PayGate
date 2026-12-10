@@ -415,6 +415,27 @@ def create_policy(
     return _policy_view(policy)
 
 
+def issue_agent(
+    conn: sqlite3.Connection, name: str, policy_id: str | None, now: str
+) -> tuple[str, str]:
+    """Create an agent and its key. The key is returned to the caller once and only its
+    prefix and hash are stored. Caller holds the transaction."""
+    def insert(api_key: str) -> str:
+        return store.insert_agent(
+            conn, name, policy_id, api_key[:AGENT_KEY_PREFIX_LEN], _hash_key(api_key), now
+        )
+
+    api_key = "pgk_live_" + secrets.token_hex(16)
+    try:
+        return insert(api_key), api_key
+    except sqlite3.IntegrityError:
+        if store.agent_name_taken(conn, name):
+            raise
+    # The prefix index is UNIQUE; one regeneration turns a freak collision into a non-event.
+    api_key = "pgk_live_" + secrets.token_hex(16)
+    return insert(api_key), api_key
+
+
 @app.post("/v1/admin/agents", status_code=201)
 def create_agent(
     _: Principal = Depends(require_admin),
@@ -432,17 +453,7 @@ def create_agent(
             raise ApiError(404, "not_found", "policy not found")
         if store.agent_name_taken(conn, name):
             raise ApiError(409, "state_conflict", "an agent with this name already exists")
-        # The prefix index is UNIQUE; one regeneration turns a freak collision into a non-event.
-        for attempt in range(2):
-            api_key = "pgk_live_" + secrets.token_hex(16)
-            try:
-                agent_id = store.insert_agent(
-                    conn, name, policy_id, api_key[:AGENT_KEY_PREFIX_LEN], _hash_key(api_key), now
-                )
-                break
-            except sqlite3.IntegrityError:
-                if attempt == 1:
-                    raise
+        agent_id, api_key = issue_agent(conn, name, policy_id, now)
     agent = store.get_agent(conn, agent_id)
     return {**_agent_view(agent), "api_key": api_key}
 
