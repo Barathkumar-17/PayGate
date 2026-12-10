@@ -1,4 +1,4 @@
-from conftest import action_body
+from conftest import action_body, mock_stats
 
 
 def _deny_over_cap(client, demo_agent):
@@ -9,7 +9,7 @@ def _deny_over_cap(client, demo_agent):
     return response.json()
 
 
-def test_over_cap_action_is_denied(client, demo_agent, db):
+def test_over_cap_action_is_denied(client, admin, demo_agent, db):
     body = _deny_over_cap(client, demo_agent)
     assert body["state"] == "denied"
     assert body["decision"]["allowed"] is False
@@ -17,11 +17,13 @@ def test_over_cap_action_is_denied(client, demo_agent, db):
     assert body["decision"]["rule"] == "per_action_cap"
     assert body["approval"] is None
     assert body["receipt"] is None
+    assert mock_stats(client, admin)["calls"] == 0
     assert db.execute("SELECT count(*) FROM approvals").fetchone()[0] == 0
 
 
-def test_deny_makes_no_upstream_call(client, demo_agent, db):
+def test_deny_makes_no_upstream_call(client, admin, demo_agent, db):
     body = _deny_over_cap(client, demo_agent)
+    assert mock_stats(client, admin)["calls"] == 0
     assert body["execution"] is None
     row = db.execute(
         "SELECT upstream_status, upstream_ref, executed_at FROM actions WHERE id = ?", (body["id"],)

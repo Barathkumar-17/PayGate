@@ -15,7 +15,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import config, policy, store
+import logging
+
+from app import config, executor, mock_upstream, policy, store
 
 AGENT_KEY_PATTERN = re.compile(r"^pgk_live_[0-9a-f]{32}$")
 AGENT_KEY_PREFIX_LEN = 17
@@ -70,6 +72,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="PayGate", version="1", lifespan=lifespan)
+app.include_router(mock_upstream.router, prefix="/mock")
+
+logger = logging.getLogger("paygate")
+
+
+def log_event(event: str, action_id: str, state: str, **extra: Any) -> None:
+    logger.info(json.dumps({"event": event, "action_id": action_id, "state": state, **extra}))
 
 
 @app.exception_handler(ApiError)
@@ -420,8 +429,18 @@ def decision_view(decision: policy.Decision, evaluated_at: str) -> dict[str, Any
     return view
 
 
-def action_view(action: sqlite3.Row, decision: dict[str, Any]) -> dict[str, Any]:
+def execution_view(action: sqlite3.Row) -> dict[str, Any] | None:
+    if action["executed_at"] is None:
+        return None
     return {
+        "upstream_status": action["upstream_status"],
+        "upstream_ref": action["upstream_ref"],
+        "executed_at": action["executed_at"],
+    }
+
+
+def action_view(action: sqlite3.Row, decision: dict[str, Any]) -> dict[str, Any]:
+    view = {
         "id": action["id"],
         "client_action_id": action["client_action_id"],
         "state": action["state"],
@@ -434,11 +453,63 @@ def action_view(action: sqlite3.Row, decision: dict[str, Any]) -> dict[str, Any]
         "risk_tier": action["risk_tier"],
         "decision": decision,
         "approval": None,
-        "execution": None,
+        "execution": execution_view(action),
         "receipt": None,
         "created_at": action["created_at"],
         "expires_at": action["expires_at"],
     }
+    if action["state"] == "failed":
+        view["failure_reason"] = action["failure_reason"]
+    return view
+
+
+def run_execution(
+    conn: sqlite3.Connection, action_id: str, from_state: str, decision: dict[str, Any]
+) -> tuple[int, dict[str, Any]]:
+    """One upstream call for a committed `allowed` or `approved` action, then the final state.
+
+    The call happens outside any transaction; the result is applied with a conditional update
+    so a second writer can never move the action twice.
+    """
+    action = store.get_action(conn, action_id)
+    result = executor.execute(action)
+    now = store.fmt_time(store.utcnow())
+    with store.transaction(conn):
+        if result.settled:
+            moved = store.transition(
+                conn,
+                action_id,
+                from_state,
+                "executed",
+                now,
+                upstream_status=result.status,
+                upstream_ref=result.ref,
+                executed_at=now,
+            )
+        else:
+            moved = store.transition(
+                conn,
+                action_id,
+                from_state,
+                "failed",
+                now,
+                upstream_status=result.status,
+                failure_reason=result.outcome,
+            )
+        if moved != 1:
+            raise ApiError(409, "state_conflict", "action changed state during execution")
+        action = store.get_action(conn, action_id)
+        if result.settled:
+            status, body = 201, action_view(action, decision)
+        else:
+            status, body = 502, error_body(
+                "upstream_error",
+                "the money-moving API did not settle the transfer",
+                {"action_id": action_id},
+            )
+        store.store_response(conn, action_id, status, body)
+    log_event("action_" + action["state"], action_id, action["state"])
+    return status, body
 
 
 @app.post("/v1/actions")
@@ -494,5 +565,11 @@ def create_action(
         )
         action = store.get_action(conn, action_id)
         response = action_view(action, decision_view(decision, now))
-        store.store_response(conn, action_id, 201, response)
-    return json_response(201, response)
+        # An allowed action's first response is the execution result, stored after the call.
+        if action["state"] != "allowed":
+            store.store_response(conn, action_id, 201, response)
+    log_event("action_decided", action_id, action["state"], reason_code=decision.reason_code)
+    if action["state"] != "allowed":
+        return json_response(201, response)
+    status, response = run_execution(conn, action_id, "allowed", response["decision"])
+    return json_response(status, response)

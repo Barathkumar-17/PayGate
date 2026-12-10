@@ -34,9 +34,27 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> dict[str, str]:
     return values
 
 
+def _in_process_transport(upstream: TestClient):
+    def send(method: str, url: str, headers: dict, body: bytes, timeout: float):
+        assert url.startswith("http://testserver/"), url
+        response = upstream.request(method, url, headers=headers, content=body)
+        return response.status_code, response.content
+
+    return send
+
+
 @pytest.fixture
 def client(env: dict[str, str]) -> Iterator[TestClient]:
-    with TestClient(_fresh_app()) as test_client:
+    app = _fresh_app()
+    # The executor reaches the mock through a second in-process client: no socket, no network.
+    from fastapi import FastAPI
+
+    from app import executor, mock_upstream
+
+    upstream_app = FastAPI()
+    upstream_app.include_router(mock_upstream.router, prefix="/mock")
+    executor.transport = _in_process_transport(TestClient(upstream_app))
+    with TestClient(app) as test_client:
         yield test_client
 
 
@@ -98,3 +116,9 @@ def action_body(**overrides: object) -> dict:
     }
     body.update(overrides)
     return body
+
+
+def mock_stats(client: TestClient, admin: dict[str, str]) -> dict:
+    response = client.get("/mock/v1/_stats", headers=admin)
+    assert response.status_code == 200, response.text
+    return response.json()
