@@ -1,11 +1,97 @@
 # PayGate
 
-PayGate sits between an AI agent and a money-moving API. The agent asks PayGate to move money; PayGate checks the request against a policy, holds it for a human when the amount or risk needs one, calls the money-moving API at most once per request, and writes a signed receipt for every execution. The agent never holds the upstream credential.
+PayGate sits between an AI agent and a money-moving API. The agent asks PayGate to move money; PayGate checks the request against a policy, holds it for a human when the amount or risk needs one, calls the money-moving API at most once per request, and writes a signed receipt for every execution. The agent never holds the upstream credential, only a scoped PayGate key.
+
+One process, one SQLite file, no queue and no external service. The money-moving API in this repo is an in-process mock mounted at `/mock`.
+
+## What it does
+
+- **Policy before money.** `POST /v1/actions` runs a pure policy engine (`app/policy.py`): currency, endpoint allowlist, payee allowlist (exact or `prefix:`), per-action cap, risk ceiling, rolling window cap. A deny is a `201` with a structured `reason_code`, `rule` and message, and never reaches the upstream.
+- **Human approval.** Actions at or above the approval threshold, or at `high` risk, wait in `awaiting_approval`. An admin approves or denies through `/v1/approvals/{id}/approve|deny`; pending approvals expire after `APPROVAL_TTL_SECONDS`. Expiry is applied at the start of every request that reads or writes actions or approvals, with a 5 second background sweep as backstop.
+- **Exactly once.** `client_action_id` is the idempotency key per agent. A repeat with the same body replays the first stored response byte for byte (`X-Idempotent-Replay: true`); a repeat with a different body is `409 idempotency_conflict`. Every state change is a conditional update, so two approvals or two retries cannot both execute. The executor sends `Idempotency-Key: <action id>` upstream.
+- **Signed receipts.** Each execution writes one HMAC-SHA256 receipt in the same transaction that marks the action `executed`, chained per agent with `prev_receipt_hash`. `POST /v1/receipts/verify` names the tampered field.
+- **Crash recovery.** At startup, actions interrupted before or during execution are marked `failed`, never silently re-executed.
+
+`PATCH /v1/admin/policies/{id}` is planned and not in v1.
+
+## Layout
+
+| File | Responsibility |
+| --- | --- |
+| `app/main.py` | HTTP surface: auth, validation, response shaping, error mapping, orchestration |
+| `app/policy.py` | Pure decision function, no I/O and no clock |
+| `app/store.py`, `app/schema.sql` | SQLite schema, conditional state updates, queries |
+| `app/approvals.py` | Approval records, decisions, expiry sweep |
+| `app/executor.py` | The only reader of `UPSTREAM_API_KEY` and the only upstream caller |
+| `app/receipts.py` | Canonical JSON, signing, verification; the only holder of receipt keys |
+| `app/mock_upstream.py` | Fake transfer API at `/mock` |
+| `demo/seed.py`, `demo/run_demo.sh` | Demo data and the three beat demo |
+
+## Run
+
+Install:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+Configure (the server and the seed read these):
+
+```bash
+export PAYGATE_ADMIN_KEY=demo-admin-key
+export UPSTREAM_API_KEY=demo-upstream-key
+export UPSTREAM_BASE_URL=http://127.0.0.1:8000/mock
+```
+
+Seed the demo policy and agent, and keep the printed key:
+
+```bash
+rm -rf data/
+python -m demo.seed                  # prints POLICY_ID=... and AGENT_KEY=pgk_live_...
+export AGENT_KEY=pgk_live_...        # the value printed above
+export ADMIN_KEY=$PAYGATE_ADMIN_KEY
+```
+
+Serve:
+
+```bash
+uvicorn app.main:app --port 8000
+```
+
+Demo, in a second terminal with the same variables exported:
+
+```bash
+bash demo/run_demo.sh                # exit 0 when all three beats match 09-demo
+```
+
+Test:
+
+```bash
+pytest -q
+```
+
+Without `PAYGATE_RECEIPT_KEYS` the server runs in development mode and writes a generated signing key to `data/dev_receipt.key`. For anything else set `PAYGATE_RECEIPT_KEYS='{"k1":"<64 hex>"}'` and `PAYGATE_RECEIPT_KEY_ID=k1`.
+
+## Configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PAYGATE_ADMIN_KEY` | required | Admin bearer key |
+| `UPSTREAM_API_KEY` | required | Credential for the money-moving API, read only by `app/executor.py` |
+| `PAYGATE_DB_PATH` | `data/paygate.db` | SQLite file |
+| `UPSTREAM_BASE_URL` | `http://127.0.0.1:8000/mock` | Base URL of the money-moving API |
+| `APPROVAL_TTL_SECONDS` | `900` | Approval window, 1 to 86400; under 60 is for tests only |
+| `PAYGATE_RECEIPT_KEYS` | dev key file | JSON object of key id to 64 hex characters |
+| `PAYGATE_RECEIPT_KEY_ID` | `k1` | Key id used for signing; must exist in the key map |
 
 ## Dependencies
 
 - `fastapi`: HTTP surface.
 - `uvicorn`: ASGI server for running the app.
-- `pydantic` (v2): request validation, used by FastAPI.
+- `pydantic` (v2): used by FastAPI for path and query parameters.
 - `pytest`: test runner.
 - `httpx`: required by FastAPI's `TestClient`; used only by the tests, never in the core path.
+
+Everything else is the standard library: `sqlite3`, `hmac`, `hashlib`, `json`, `secrets`, `urllib`.
