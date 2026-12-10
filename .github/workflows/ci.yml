@@ -35,8 +35,8 @@ jobs:
 
       - name: Start the container with boot seeding
         run: |
-          echo "DEMO_AGENT_KEY=pgk_live_$(openssl rand -hex 16)" >> "$GITHUB_ENV"
-          source "$GITHUB_ENV"
+          export DEMO_AGENT_KEY="pgk_live_$(openssl rand -hex 16)"
+          echo "DEMO_AGENT_KEY=$DEMO_AGENT_KEY" >> "$GITHUB_ENV"
           docker run -d --name paygate -p 8000:8000 \
             -e PAYGATE_ADMIN_KEY -e UPSTREAM_API_KEY -e DEMO_AGENT_KEY \
             -e PAYGATE_SEED_ON_BOOT=1 paygate
