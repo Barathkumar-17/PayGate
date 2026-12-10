@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The three beats from 09-demo.md against a running server.
-# Needs AGENT_KEY (from `python -m demo.seed`) and ADMIN_KEY; BASE defaults to localhost:8000.
+# Needs AGENT_KEY and ADMIN_KEY. BASE_URL (or BASE) picks the server, default http://localhost:8000,
+# so the same script runs against a deployed instance.
 # Exits 0 when every beat matches, non-zero naming the first beat that did not.
 set -u
 
-BASE="${BASE:-http://localhost:8000}"
+BASE="${BASE_URL:-${BASE:-http://localhost:8000}}"
+BASE="${BASE%/}"
 PYTHON="${PYTHON:-python}"
 : "${AGENT_KEY:?set AGENT_KEY to the key printed by python -m demo.seed}"
 : "${ADMIN_KEY:?set ADMIN_KEY to the PAYGATE_ADMIN_KEY the server runs with}"
