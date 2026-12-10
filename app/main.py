@@ -16,6 +16,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -157,6 +158,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="PayGate", version="1", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.include_router(mock_upstream.router, prefix="/mock")
 app.include_router(ui.router)
 

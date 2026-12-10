@@ -183,6 +183,7 @@
         PG.text(c[4], a.created_at ? PG.datetime(a.created_at) : "—");
         PG.text(c[5], a.last_action_at ? PG.ago(a.last_action_at) : "never");
         PG.text(tr._btn, a.status === "active" ? "Disable" : "Enable");
+        tr._btn.setAttribute("aria-label", (a.status === "active" ? "Disable agent " : "Enable agent ") + a.name + " " + a.id);
       }
 
       function fetchAgents() {

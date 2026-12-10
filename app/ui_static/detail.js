@@ -450,7 +450,7 @@
         var vPanel = PG.panel("Verify");
         var verdictHold = PG.el("div", { class: "verdict-hold" });
         var verifyBtn = PG.el("button", { class: "btn", text: "Verify", attrs: { type: "button" } });
-        var tamperBtn = PG.el("button", { class: "btn", text: "Tamper +1¢", attrs: { type: "button" } });
+        var tamperBtn = PG.el("button", { class: "btn", text: "Tamper +1¢", attrs: { type: "button", "aria-label": "Tamper copy of receipt " + id + " by 1 cent" } });
         var actions = PG.el("div", { class: "btn-row" });
         actions.appendChild(verifyBtn);
         actions.appendChild(tamperBtn);

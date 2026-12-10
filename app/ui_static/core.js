@@ -172,7 +172,7 @@
 
   function copyButton(value) {
     return el("button", {
-      "class": "copy", text: "Copy", title: "Copy " + value, attrs: { type: "button" },
+      "class": "copy", text: "Copy", title: "Copy " + value, attrs: { type: "button", "aria-label": "Copy " + value },
       on: {
         click: function (ev) {
           ev.preventDefault();
@@ -245,6 +245,34 @@
     return { table: t, tbody: tbody };
   }
 
+  // Give each table a visually-hidden caption taken from its panel's title.
+  function captionTables(root) {
+    Array.prototype.forEach.call(root.querySelectorAll("section.panel"), function (sec) {
+      var h = sec.querySelector("h2");
+      Array.prototype.forEach.call(sec.querySelectorAll("table"), function (t) {
+        if (t.querySelector("caption") || !h) return;
+        t.insertBefore(el("caption", { "class": "sr-only", text: h.textContent }), t.firstChild);
+      });
+    });
+  }
+
+  function announce(message) {
+    var a = $("announcer");
+    if (!a) return;
+    a.textContent = "";
+    setTimeout(function () { a.textContent = message; }, 50);
+  }
+
+  function focusHeading() {
+    var view = $("view");
+    var h = view && view.querySelector("h1, h2");
+    if (!h) h = view;
+    if (!h) return;
+    if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1");
+    h.focus({ preventScroll: true });
+    announce(document.title);
+  }
+
   function panel(title, opts) {
     opts = opts || {};
     var head = el("div", { "class": "panel-head" }, el("h2", { text: title }));
@@ -279,6 +307,8 @@
     if (dot.className !== kind) dot.className = kind;
     var t = title || (kind === "on" ? "Connected" : kind === "error" ? "Error" : "Not connected");
     if (dot.title !== t) dot.title = t;
+    var st = $("status-text");
+    if (st) text(st, t);
   }
 
   /* ---------- network ---------- */
@@ -321,20 +351,49 @@
 
   /* ---------- pollers ---------- */
 
+  var SLOW_MS = 10000;
+  var FAST_MS = 2000;
+  var STALE_AFTER = 30000;
+
+  function viewSig() {
+    var v = document.getElementById("view");
+    var s = v ? v.textContent : "";
+    var h = s.length;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return h;
+  }
+
   function poll(fn, ms) {
-    var p = { alive: true, timer: null };
+    var base = ms || FAST_MS;
+    var p = { alive: true, timer: null, running: false, sig: null, since: Date.now() };
     pollers.push(p);
+    function schedule() {
+      clearTimeout(p.timer);
+      if (!p.alive || document.visibilityState === "hidden") return;
+      var slow = Date.now() - p.since >= STALE_AFTER;
+      p.timer = setTimeout(tick, slow ? Math.max(SLOW_MS, base) : base);
+    }
+    p.reset = function () { p.since = Date.now(); };
+    p.resume = function () { clearTimeout(p.timer); if (p.alive && !p.running) tick(); };
     function tick() {
-      if (!p.alive) return;
+      if (!p.alive || p.running || document.visibilityState === "hidden") return;
+      p.running = true;
       var result;
       try { result = Promise.resolve(fn()); } catch (e) { result = Promise.reject(e); }
       result.then(
-        function () { if (p.alive && adminKey) setDot("on"); },
+        function () {
+          if (!p.alive) return;
+          if (adminKey) setDot("on");
+          // Cheap signature: hash of the rendered view text after the fetch applied.
+          var s = viewSig();
+          if (s !== p.sig) { p.sig = s; p.since = Date.now(); }
+        },
         function (e) {
           if (p.alive && adminKey) setDot("error", e && e.message ? e.message : "Error");
         }
       ).then(function () {
-        if (p.alive) p.timer = setTimeout(tick, ms || 2000);
+        p.running = false;
+        schedule();
       });
     }
     tick();
@@ -371,8 +430,8 @@
       var active = href === "/ui"
         ? path !== "/ui/policies" && path !== "/ui/agents"
         : path === href;
-      if (active) a.classList.add("active"); else a.classList.remove("active");
-      if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      if (active) { a.classList.add("active"); a.setAttribute("aria-current", "page"); }
+      else { a.classList.remove("active"); a.removeAttribute("aria-current"); }
     });
   }
 
@@ -385,6 +444,7 @@
     if (!adminKey) {
       document.title = "PayGate operator";
       view.appendChild(el("p", { attrs: { id: "gate" }, text: gateMessage || GATE_DEFAULT }));
+      announce(document.title);
       return;
     }
     var path = location.pathname;
@@ -404,6 +464,9 @@
         p.body.appendChild(el("p", { "class": "muted", text: e && e.message ? e.message : "The page failed to load." }));
         root.replaceChildren(p.section);
       }
+      captionTables(view);
+      focusHeading();
+      setTimeout(function () { captionTables(view); }, 400);
       return;
     }
     document.title = "Not found · PayGate";
@@ -412,6 +475,7 @@
       el("a", { href: "/ui", text: "Back to the console", attrs: { "data-link": true } })
     ]));
     view.appendChild(nf.section);
+    focusHeading();
   }
 
   function decodeParam(s) {
@@ -550,6 +614,13 @@
       navigate(href);
     });
     window.addEventListener("popstate", route);
+    function wake() { pollers.forEach(function (p) { if (p.alive) p.reset(); }); }
+    document.addEventListener("click", wake, true);
+    document.addEventListener("keydown", wake, true);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") return;
+      pollers.forEach(function (p) { if (p.alive) { p.reset(); p.resume(); } });
+    });
     renderConnect();
     setDot("off");
     tryDemoSession().then(function () { route(); });

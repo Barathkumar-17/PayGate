@@ -13,23 +13,25 @@
 <script defer src="/ui/static/admin.js"></script>
 </head>
 <body>
+<a class="skip-link" href="#view">Skip to main content</a>
 <header id="top">
   <a class="brand" data-link href="/ui">PayGate</a>
-  <nav id="nav">
+  <nav id="nav" aria-label="Primary">
     <a data-link href="/ui">Console</a>
     <a data-link href="/ui/policies">Policies</a>
     <a data-link href="/ui/agents">Agents</a>
   </nav>
   <div class="top-right">
-    <span id="status-dot" class="off" title="Not connected"></span>
+    <span id="status-wrap" role="status"><span id="status-dot" class="off" title="Not connected"></span><span id="status-text" class="sr-only">Not connected</span></span>
     <form id="connect" autocomplete="off">
       <input id="key" type="password" placeholder="Admin key" aria-label="Admin key" autocomplete="off">
       <button class="btn primary" type="submit">Connect</button>
     </form>
   </div>
 </header>
-<main id="view" class="wrap"></main>
+<main id="view" class="wrap" tabindex="-1"></main>
 <div id="toasts" aria-live="polite"></div>
+<div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <noscript><p class="wrap">The operator console needs JavaScript.</p></noscript>
 </body>
 </html>

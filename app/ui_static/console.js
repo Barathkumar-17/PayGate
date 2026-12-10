@@ -197,8 +197,8 @@
         meta.appendChild(PG.idCell(item.id));
         meta.appendChild(PG.idCell(item.action.id, { href: "/ui/actions/" + item.action.id, copy: false }));
         var actions = PG.el("div", { class: "actions" });
-        var approveBtn = PG.el("button", { class: "btn primary approve", text: "Approve", attrs: { type: "button" } });
-        var denyBtn = PG.el("button", { class: "btn deny", text: "Deny", attrs: { type: "button" } });
+        var approveBtn = PG.el("button", { class: "btn primary approve", text: "Approve", attrs: { type: "button", "aria-label": "Approve" } });
+        var denyBtn = PG.el("button", { class: "btn deny", text: "Deny", attrs: { type: "button", "aria-label": "Deny" } });
         approveBtn.addEventListener("click", function () { decide(card._item, "approve"); });
         denyBtn.addEventListener("click", function () { decide(card._item, "deny"); });
         actions.appendChild(approveBtn);
@@ -235,6 +235,8 @@
         PG.text(r.why, why.length ? "Held: " + why.join("; ") : "Held for a human decision");
         PG.text(r.expires, timeLeft(item.expires_at));
         var busy = inflight.has(item.id);
+        r.approveBtn.setAttribute("aria-label", "Approve " + item.id);
+        r.denyBtn.setAttribute("aria-label", "Deny " + item.id);
         setDisabled(r.approveBtn, busy);
         setDisabled(r.denyBtn, busy);
       }
@@ -479,8 +481,8 @@
       var split = PG.el("div", { class: "split" });
       page.appendChild(split);
 
-      var prevA = PG.el("button", { class: "btn small", text: "Prev", attrs: { id: "actions-prev", type: "button" } });
-      var nextA = PG.el("button", { class: "btn small", text: "Next", attrs: { id: "actions-next", type: "button" } });
+      var prevA = PG.el("button", { class: "btn small", text: "Prev", attrs: { id: "actions-prev", type: "button", "aria-label": "Previous page of actions" } });
+      var nextA = PG.el("button", { class: "btn small", text: "Next", attrs: { id: "actions-next", type: "button", "aria-label": "Next page of actions" } });
       var actionsPanel = PG.panel("Actions", { count: true, actions: [prevA, nextA] });
       var actionsTable = PG.table({ columns: [
         { label: "Id", cls: "w-24" },
@@ -492,9 +494,9 @@
       actionsPanel.body.appendChild(actionsTable.table);
       split.appendChild(actionsPanel.section);
 
-      var verifyAll = PG.el("button", { class: "btn", text: "Verify all", attrs: { id: "verify-all", type: "button" } });
-      var prevR = PG.el("button", { class: "btn small", text: "Prev", attrs: { id: "receipts-prev", type: "button" } });
-      var nextR = PG.el("button", { class: "btn small", text: "Next", attrs: { id: "receipts-next", type: "button" } });
+      var verifyAll = PG.el("button", { class: "btn", text: "Verify all", attrs: { id: "verify-all", type: "button", "aria-label": "Verify all receipts" } });
+      var prevR = PG.el("button", { class: "btn small", text: "Prev", attrs: { id: "receipts-prev", type: "button", "aria-label": "Previous page of receipts" } });
+      var nextR = PG.el("button", { class: "btn small", text: "Next", attrs: { id: "receipts-next", type: "button", "aria-label": "Next page of receipts" } });
       var receiptsPanel = PG.panel("Receipts", { count: true, actions: [verifyAll, prevR, nextR] });
       var receiptsTable = PG.table({ columns: [
         { label: "Receipt", cls: "w-30" },
@@ -570,7 +572,7 @@
         tdA.appendChild(PG.idCell(act.id, { href: "/ui/actions/" + act.id, copy: false }));
         var tdAmt = PG.el("td", { class: "num mono" });
         var tdCheck = PG.el("td", { class: "check" });
-        var btn = PG.el("button", { class: "btn small verify", text: "Verify", attrs: { type: "button" } });
+        var btn = PG.el("button", { class: "btn small verify", text: "Verify", attrs: { type: "button", "aria-label": "Verify receipt " + rid } });
         var vspan = PG.el("span", { class: "verdict-slot" });
         btn.addEventListener("click", function () {
           verifyOne(rid).then(function (v) {

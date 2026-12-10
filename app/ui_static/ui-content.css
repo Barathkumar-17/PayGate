@@ -38,7 +38,7 @@
   border-radius: 16px;
   background: transparent;
   border: 1px solid rgba(93, 42, 26, 0.25);
-  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+  transition: background-color 160ms ease-out;
 }
 .guide-step.done {
   background: rgba(255, 255, 255, 0.55);
