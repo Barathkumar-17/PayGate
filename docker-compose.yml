@@ -1,0 +1,22 @@
+# Local run: `docker compose up --build`. Secrets come from your shell or a .env file.
+services:
+  paygate:
+    build: .
+    ports:
+      - "${HOST_PORT:-8000}:8000"
+    environment:
+      PAYGATE_ADMIN_KEY: ${PAYGATE_ADMIN_KEY:?set PAYGATE_ADMIN_KEY}
+      UPSTREAM_API_KEY: ${UPSTREAM_API_KEY:?set UPSTREAM_API_KEY}
+      PAYGATE_DB_PATH: /app/data/paygate.db
+      PAYGATE_RECEIPT_KEYS: ${PAYGATE_RECEIPT_KEYS:-}
+      PAYGATE_RECEIPT_KEY_ID: ${PAYGATE_RECEIPT_KEY_ID:-k1}
+      APPROVAL_TTL_SECONDS: ${APPROVAL_TTL_SECONDS:-900}
+      PAYGATE_SEED_ON_BOOT: ${PAYGATE_SEED_ON_BOOT:-1}
+      DEMO_AGENT_KEY: ${DEMO_AGENT_KEY:-}
+    volumes:
+      # SQLite file and the development receipt key both live here, so a restart keeps
+      # every action and every old receipt still verifies.
+      - paygate-data:/app/data
+
+volumes:
+  paygate-data:

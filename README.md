@@ -74,6 +74,27 @@ pytest -q
 
 Without `PAYGATE_RECEIPT_KEYS` the server runs in development mode and writes a generated signing key to `data/dev_receipt.key`. For anything else set `PAYGATE_RECEIPT_KEYS='{"k1":"<64 hex>"}'` and `PAYGATE_RECEIPT_KEY_ID=k1`.
 
+## Docker
+
+```bash
+export PAYGATE_ADMIN_KEY=demo-admin-key
+export UPSTREAM_API_KEY=demo-upstream-key
+export DEMO_AGENT_KEY=pgk_live_$(python -c "import secrets; print(secrets.token_hex(16))")
+docker compose up --build            # http://localhost:8000/healthz
+```
+
+The image runs as a non-root user on `0.0.0.0:$PORT` (default `8000`) with a `HEALTHCHECK` on `/healthz`. Nothing secret is baked in; every value comes from the environment. The compose file keeps the SQLite database and the development receipt key on the named volume `paygate-data`, so a restart keeps all actions and old receipts still verify.
+
+With `PAYGATE_SEED_ON_BOOT=1` and `DEMO_AGENT_KEY` set, the container seeds the demo policy and agent on first boot (`python -m demo.seed --if-empty`) using that key, which is stored only as a hash and never printed. Without `DEMO_AGENT_KEY` the boot seed is skipped, because a generated key would land in the logs. A failed seed never stops the server.
+
+Tests and the demo against the container:
+
+```bash
+docker build -t paygate .
+docker run --rm --entrypoint pytest paygate -q -p no:cacheprovider
+AGENT_KEY=$DEMO_AGENT_KEY ADMIN_KEY=$PAYGATE_ADMIN_KEY BASE_URL=http://localhost:8000 bash demo/run_demo.sh
+```
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -85,6 +106,11 @@ Without `PAYGATE_RECEIPT_KEYS` the server runs in development mode and writes a 
 | `APPROVAL_TTL_SECONDS` | `900` | Approval window, 1 to 86400; under 60 is for tests only |
 | `PAYGATE_RECEIPT_KEYS` | dev key file | JSON object of key id to 64 hex characters |
 | `PAYGATE_RECEIPT_KEY_ID` | `k1` | Key id used for signing; must exist in the key map |
+| `PORT` | `8000` | Container only: port uvicorn binds on `0.0.0.0` |
+| `PAYGATE_SEED_ON_BOOT` | `0` (`1` in compose) | Container only: seed the demo data on an empty database |
+| `DEMO_AGENT_KEY` | unset | Container only: the demo agent key to seed, `pgk_live_` plus 32 hex |
+
+Required: `PAYGATE_ADMIN_KEY` and `UPSTREAM_API_KEY`. The server refuses to start without them. In the container `UPSTREAM_BASE_URL` defaults to the in-process mock at `http://127.0.0.1:$PORT/mock`.
 
 ## Known limitations
 

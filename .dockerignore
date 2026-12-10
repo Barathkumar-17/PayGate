@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+__pycache__
+.pytest_cache
+data
+*.db
+*.db-wal
+*.db-shm
+.env
+dev_receipt.key
+CLAUDE.md
+AGENTS.md
+0[1-9]-*.md
