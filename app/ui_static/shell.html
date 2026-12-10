@@ -6,25 +6,25 @@
 <title>PayGate operator</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/ui/static/ui.css">
-  <link rel="stylesheet" href="/ui/static/ui-content.css">
+<link rel="stylesheet" href="/ui/static/ui-content.css">
 <script defer src="/ui/static/core.js"></script>
 <script defer src="/ui/static/console.js"></script>
 <script defer src="/ui/static/detail.js"></script>
 <script defer src="/ui/static/admin.js"></script>
 </head>
 <body>
-<header id="bar">
+<header id="top">
   <a class="brand" data-link href="/ui">PayGate</a>
   <nav id="nav">
     <a data-link href="/ui">Console</a>
     <a data-link href="/ui/policies">Policies</a>
     <a data-link href="/ui/agents">Agents</a>
   </nav>
-  <div class="bar-right">
+  <div class="top-right">
     <span id="status-dot" class="off" title="Not connected"></span>
     <form id="connect" autocomplete="off">
       <input id="key" type="password" placeholder="Admin key" aria-label="Admin key" autocomplete="off">
-      <button class="btn" type="submit">Connect</button>
+      <button class="btn primary" type="submit">Connect</button>
     </form>
   </div>
 </header>
