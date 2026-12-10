@@ -1,8 +1,119 @@
 # PayGate
 
+[![CI](https://github.com/Barathkumar-17/PayGate/actions/workflows/ci.yml/badge.svg)](https://github.com/Barathkumar-17/PayGate/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-191%20passing-brightgreen)
+![Docker](https://img.shields.io/badge/docker-non--root%20%2B%20healthcheck-2496ED?logo=docker&logoColor=white)
+[![Live demo](https://img.shields.io/badge/demo-paygate--vo6w.onrender.com-46E3B7?logo=render&logoColor=white)](https://paygate-vo6w.onrender.com/ui)
+
 PayGate is a gateway for teams that let AI agents move money. It sits between the agent and a money-moving API and enforces four things: a policy check before any call, human approval when the amount or risk needs it, at-most-once execution per request, and an HMAC-signed receipt for every execution. The agent holds only a scoped PayGate key and never the upstream credential. It is one process with one SQLite file and no queue or external service. The money-moving API in this repo is an in-process mock mounted at `/mock`.
 
 Walkthrough: [DEMO.md](DEMO.md)
+
+![Operator console, light theme](docs/images/console-light.png)
+
+<details>
+<summary>Dark theme, action trace and mobile</summary>
+
+![Operator console, dark theme](docs/images/console-dark.png)
+
+![Action trace: every policy rule, the approval and the receipt](docs/images/action-trace.png)
+
+<img src="docs/images/console-mobile.png" alt="Operator console at 380px wide" width="320">
+
+</details>
+
+## Design
+
+### System
+
+The agent only ever talks to PayGate with a scoped agent key. Only the executor holds the upstream credential, and only the receipts module holds the signing keys.
+
+```mermaid
+flowchart LR
+    agent["AI agent<br/>(PayGate agent key)"] -->|POST /v1/actions| api
+    operator["Operator<br/>(console /ui)"] -->|approve / deny / verify| api
+    subgraph paygate["PayGate (one process)"]
+        api["API<br/>app/main.py"] --> policy["Policy engine<br/>pure, no I/O"]
+        api --> approvals["Approvals<br/>expiry sweep"]
+        api --> store[("SQLite<br/>actions, approvals,<br/>receipts")]
+        approvals --> store
+        api --> executor["Executor<br/>only holder of the<br/>upstream key"]
+        executor --> receipts["Receipts<br/>HMAC-SHA256, chained"]
+        receipts --> store
+    end
+    executor -->|"Idempotency-Key: action id"| upstream["Money-moving API<br/>(mock at /mock)"]
+```
+
+### Request lifecycle
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Agent
+    participant P as PayGate
+    participant H as Operator
+    participant U as Upstream
+    A->>P: POST /v1/actions (client_action_id, payee, amount)
+    P->>P: Replay? same id and body returns the stored response
+    P->>P: Policy rules 0-9, first deny wins
+    alt denied
+        P-->>A: 201 denied with reason_code and rule
+    else needs a human
+        P-->>A: 201 awaiting_approval with approval id
+        H->>P: POST /v1/approvals/{id}/approve
+        P->>U: one transfer call
+        U-->>P: settled
+        P->>P: executed and signed receipt in one transaction
+        P-->>H: 200 executed with receipt
+    else allowed
+        P->>U: one transfer call
+        U-->>P: settled
+        P->>P: executed and signed receipt in one transaction
+        P-->>A: 201 executed with receipt
+    end
+```
+
+### Action states
+
+```mermaid
+stateDiagram-v2
+    [*] --> requested
+    requested --> denied: a policy rule denies
+    requested --> awaiting_approval: threshold or high risk
+    requested --> allowed: every rule passes
+    awaiting_approval --> approved: operator approves
+    awaiting_approval --> denied: operator denies
+    awaiting_approval --> expired: TTL passes
+    allowed --> executed: upstream settled
+    approved --> executed: upstream settled
+    allowed --> failed: upstream error
+    approved --> failed: upstream error
+    requested --> failed: interrupted, found at startup
+    allowed --> failed: interrupted, found at startup
+    approved --> failed: interrupted, found at startup
+    denied --> [*]
+    expired --> [*]
+    executed --> [*]
+    failed --> [*]
+```
+
+Every transition is a conditional update (`WHERE id = ? AND state = ?`), so two requests can never both move the same action. An interrupted action is marked `failed` at startup and never re-executed.
+
+### Receipt chain
+
+Each receipt is HMAC-SHA256 over its canonical JSON payload and carries the hash of the same agent's previous receipt, so an edited, deleted or reordered receipt is detectable.
+
+```mermaid
+flowchart LR
+    r1["Receipt 1<br/>prev_receipt_hash: null"] -->|"sha256(payload 1)"| r2["Receipt 2<br/>prev_receipt_hash: h1"]
+    r2 -->|"sha256(payload 2)"| r3["Receipt 3<br/>prev_receipt_hash: h2"]
+    key["Signing key<br/>(server only)"] -.->|HMAC| r1
+    key -.->|HMAC| r2
+    key -.->|HMAC| r3
+```
 
 ## Architecture
 
@@ -12,7 +123,7 @@ Walkthrough: [DEMO.md](DEMO.md)
 - Approvals: `app/approvals.py`. Approval records, decisions, expiry sweep.
 - Receipts: `app/receipts.py`. Canonical JSON, HMAC-SHA256 signing and verification, chained per agent with `prev_receipt_hash`. The only holder of receipt keys.
 - API: `app/main.py`. Auth, validation, response shaping, error mapping, orchestration.
-- Console: `app/ui.py` and `app/ui_static/`. Operator console served at `/ui`.
+- Console: `app/ui.py` and `app/ui_static/`. Operator console served at `/ui`: pending approvals as cards, a one-click demo action, sample activity on a first visit, filters, Actions and Receipts with verify, an action trace page, a receipt page with tamper check, policies and agents. Light by default with a dark toggle, keyboard approve (`a`) and deny (`d`), strict CSP, no framework and no build step.
 - Mock upstream: `app/mock_upstream.py`. Fake transfer API at `/mock`, state in memory.
 
 Behaviour worth knowing:
@@ -122,7 +233,7 @@ The server refuses to start without `PAYGATE_ADMIN_KEY` and `UPSTREAM_API_KEY`.
 ## Tests and CI
 
 ```bash
-pytest -q          # 182 tests
+pytest -q          # 191 tests
 ```
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests:
