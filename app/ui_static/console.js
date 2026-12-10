@@ -6,6 +6,14 @@
 
   var timer = null;
   var alive = false;
+  var sampleDone = false;
+  var REDUCED = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  function btnEl(cls, text, id) {
+    var a = { type: "button" };
+    if (id) a.id = id;
+    return PG.el("button", { class: cls, text: text, attrs: a });
+  }
 
   function reasonText(r) {
     if (typeof r === "string") return r;
@@ -56,6 +64,81 @@
       var page = PG.el("div", { class: "console" });
       root.appendChild(page);
 
+      /* ---------- guide + stats ---------- */
+      var guide = PG.el("section", { class: "guide" });
+      guide.appendChild(PG.el("h2", { class: "guide-title", text: "Every payment an agent makes goes through a policy, a human when needed, and a signed receipt." }));
+      var steps = PG.el("ol", { class: "guide-steps" });
+      var stepEls = [];
+      [["1", "Send an agent payment", "Use Run demo action below."],
+       ["2", "Approve or deny it", "Use the approval cards below."],
+       ["3", "Verify the receipt", "Check the Receipts panel, or tamper with one on its receipt page."]].forEach(function (s) {
+        var li = PG.el("li", { class: "guide-step" });
+        li.appendChild(PG.el("span", { class: "step-n", text: s[0] }));
+        var tx = PG.el("div", { class: "step-text" });
+        tx.appendChild(PG.el("strong", { text: s[1] }));
+        tx.appendChild(PG.el("span", { class: "step-hint", text: s[2] }));
+        li.appendChild(tx);
+        steps.appendChild(li);
+        stepEls.push(li);
+      });
+      guide.appendChild(steps);
+      var guideFoot = PG.el("div", { class: "guide-foot" });
+      guideFoot.appendChild(PG.el("p", { class: "guide-note", text: "Everything here hits the real engine; only the bank on the other side is a mock." }));
+      var sampleBtn = btnEl("btn ghost", "Load sample activity", "sample-run");
+      guideFoot.appendChild(sampleBtn);
+      var sampleStatus = PG.el("span", { class: "sample-status" });
+      sampleStatus.setAttribute("aria-live", "polite");
+      guideFoot.appendChild(sampleStatus);
+      guide.appendChild(guideFoot);
+      page.appendChild(guide);
+
+      function markStep(i) {
+        if (stepEls[i] && !stepEls[i].classList.contains("done")) stepEls[i].classList.add("done");
+      }
+
+      var statsEl = PG.el("section", { class: "stats", attrs: { "aria-label": "Live stats" } });
+      var statDefs = [["held", "Held for approval"], ["executed", "Executed"], ["denied", "Denied"], ["upstream", "Upstream calls"], ["receipts", "Receipts"]];
+      var statRefs = {};
+      statDefs.forEach(function (d) {
+        var box = PG.el("div", { class: "stat" });
+        var num = PG.el("div", { class: "stat-n", text: "-" });
+        box.appendChild(num);
+        box.appendChild(PG.el("div", { class: "stat-l", text: d[1] }));
+        statsEl.appendChild(box);
+        statRefs[d[0]] = num;
+      });
+      page.appendChild(statsEl);
+
+      function setStat(key, n) {
+        var el = statRefs[key];
+        if (el._v === n) return;
+        var from = el._v;
+        el._v = n;
+        if (el._raf) cancelAnimationFrame(el._raf);
+        if (REDUCED || typeof from !== "number") { PG.text(el, String(n)); return; }
+        var t0 = performance.now();
+        (function step(now) {
+          var k = Math.min(1, (now - t0) / 400);
+          PG.text(el, String(Math.round(from + (n - from) * k)));
+          if (k < 1 && alive) el._raf = requestAnimationFrame(step); else el._raf = 0;
+        })(t0);
+      }
+
+      function updateStats(actions, upstream) {
+        var held = 0, executed = 0, denied = 0, receipts = 0;
+        actions.forEach(function (a) {
+          if (a.state === "awaiting_approval") held++;
+          else if (a.state === "executed") executed++;
+          else if (a.state === "denied") denied++;
+          if (a.receipt && a.receipt.id) receipts++;
+        });
+        setStat("held", held);
+        setStat("executed", executed);
+        setStat("denied", denied);
+        setStat("receipts", receipts);
+        if (upstream && typeof upstream.calls === "number") setStat("upstream", upstream.calls);
+      }
+
       /* ---------- pending approvals ---------- */
       var approverInput = PG.el("input", {
         attrs: { id: "approver", type: "text", value: "operator", autocomplete: "off", "aria-label": "Approve as" }
@@ -68,7 +151,12 @@
       page.appendChild(pendingPanel.section);
 
       function emptyCards() {
-        return PG.el("p", { class: "empty", text: "No approvals waiting. Run a demo action to create one." });
+        var d = PG.el("div", { class: "empty-state" });
+        d.appendChild(PG.el("p", { class: "empty", text: "Nothing waiting for a human." }));
+        var b = btnEl("btn", "Run demo action");
+        b.addEventListener("click", runDemo);
+        d.appendChild(b);
+        return d;
       }
 
       function decide(item, verb) {
@@ -80,6 +168,7 @@
         PG.api("POST", "/v1/approvals/" + encodeURIComponent(id) + "/" + verb, body).then(function (res) {
           if (res.status >= 200 && res.status < 300) {
             PG.toast((verb === "approve" ? "Approved " : "Denied ") + id, "ok");
+            markStep(1);
           } else if (res.status === 409) {
             var st = res.data && res.data.error && res.data.error.details && res.data.error.details.status;
             PG.toast("Approval already " + (st || "decided"), "error");
@@ -102,6 +191,7 @@
         var agent = PG.el("div", { class: "agent" });
         var payee = PG.el("div", { class: "payee" });
         var chips = PG.el("div", { class: "chips" });
+        var why = PG.el("div", { class: "why" });
         var expires = PG.el("div", { class: "expires" });
         var meta = PG.el("div", { class: "meta" });
         meta.appendChild(PG.idCell(item.id));
@@ -113,8 +203,8 @@
         denyBtn.addEventListener("click", function () { decide(card._item, "deny"); });
         actions.appendChild(approveBtn);
         actions.appendChild(denyBtn);
-        [amount, agent, payee, chips, expires, meta, actions].forEach(function (n) { card.appendChild(n); });
-        card._refs = { amount: amount, agent: agent, payee: payee, chips: chips, expires: expires, approveBtn: approveBtn, denyBtn: denyBtn, chipKey: null };
+        [amount, agent, payee, chips, why, expires, meta, actions].forEach(function (n) { card.appendChild(n); });
+        card._refs = { amount: amount, agent: agent, payee: payee, chips: chips, why: why, expires: expires, approveBtn: approveBtn, denyBtn: denyBtn, chipKey: null };
         return card;
       }
 
@@ -139,6 +229,10 @@
           clearNode(r.chips);
           reasons.forEach(function (t) { r.chips.appendChild(PG.chip(t)); });
         }
+        var why = [];
+        if (reasons.indexOf("requires_approval") !== -1) why.push("at or above the approval threshold");
+        if (reasons.indexOf("high_risk_tier") !== -1) why.push("high risk tier");
+        PG.text(r.why, why.length ? "Held: " + why.join("; ") : "Held for a human decision");
         PG.text(r.expires, timeLeft(item.expires_at));
         var busy = inflight.has(item.id);
         setDisabled(r.approveBtn, busy);
@@ -170,7 +264,7 @@
 
       /* ---------- demo panel ---------- */
       var demoPanel = PG.panel("Run a demo action");
-      var demoBtn = PG.el("button", { class: "btn", text: "Run demo action", attrs: { id: "demo-run", type: "button" } });
+      var demoBtn = btnEl("btn", "Run demo action", "demo-run");
       var demoResult = PG.el("p", { class: "demo-result" });
       demoPanel.body.appendChild(PG.el("p", { class: "muted", text: "Creates a throwaway policy and agent, then sends a 300.00 USD transfer that needs approval." }));
       demoPanel.body.appendChild(demoBtn);
@@ -186,11 +280,8 @@
         return Math.random().toString(36).slice(2, 8);
       }
 
-      function provision() {
-        if (demoProvision) return demoProvision;
-        var tag = "ui-demo-" + rand();
-        demoPrefix = tag;
-        demoProvision = PG.api("POST", "/v1/admin/policies", {
+      function provisionAgent(tag) {
+        return PG.api("POST", "/v1/admin/policies", {
           name: tag,
           currency: "USD",
           max_amount_cents: 50000,
@@ -205,7 +296,16 @@
           return PG.api("POST", "/v1/admin/agents", { name: tag, policy_id: res.data.id });
         }).then(function (res) {
           if (res.status !== 201 || !res.data.api_key) throw new Error(errMsg(res));
-          demoAgentKey = res.data.api_key;
+          return res.data.api_key;
+        });
+      }
+
+      function provision() {
+        if (demoProvision) return demoProvision;
+        var tag = "ui-demo-" + rand();
+        demoPrefix = tag;
+        demoProvision = provisionAgent(tag).then(function (k) {
+          demoAgentKey = k;
         }).catch(function (e) {
           demoProvision = null;
           demoAgentKey = null;
@@ -222,7 +322,9 @@
         demoResult.appendChild(link("/ui/actions/" + act.id, "View action " + act.id));
       }
 
-      demoBtn.addEventListener("click", function () {
+      function runDemo() {
+        if (demoBusy) return;
+        demoBusy = true;
         setDisabled(demoBtn, true);
         PG.text(demoResult, "Working...");
         provision().then(function () {
@@ -239,6 +341,7 @@
           if (res.status >= 200 && res.status < 300 && res.data && res.data.id) {
             showDemoResult(res.data);
             PG.toast("Demo action submitted", "ok");
+            markStep(0);
           } else {
             PG.text(demoResult, "Demo action failed: " + errMsg(res));
             PG.toast("Demo action failed", "error");
@@ -247,11 +350,68 @@
           PG.text(demoResult, "Demo failed: " + (e && e.message ? e.message : "error"));
           PG.toast("Demo failed", "error");
         }).then(function () {
+          demoBusy = false;
           if (!alive) return;
           setDisabled(demoBtn, false);
           refresh();
         });
-      });
+      }
+      var demoBusy = false;
+      demoBtn.addEventListener("click", runDemo);
+
+      /* ---------- sample activity ---------- */
+      var sampling = false;
+      function loadSample() {
+        if (sampling) return;
+        sampling = true;
+        setDisabled(sampleBtn, true);
+        clearNode(sampleStatus);
+        sampleStatus.appendChild(document.createTextNode("Loading sample activity"));
+        var dots = PG.el("span", { class: "dots" });
+        dots.appendChild(PG.el("span", { text: "." }));
+        dots.appendChild(PG.el("span", { text: "." }));
+        dots.appendChild(PG.el("span", { text: "." }));
+        sampleStatus.appendChild(dots);
+        var tag = "sample-" + rand();
+        var key = null;
+        function send(sfx, payee, amount) {
+          return PG.apiAs(key, "POST", "/v1/actions", {
+            client_action_id: tag + "-" + sfx,
+            endpoint: "POST /v1/transfers",
+            payee: payee,
+            amount_cents: amount,
+            currency: "USD",
+            risk_tier: "low"
+          }).then(function (res) {
+            if (!(res.status >= 200 && res.status < 300)) throw new Error(errMsg(res));
+            return res;
+          });
+        }
+        provisionAgent(tag).then(function (k) {
+          key = k;
+          return send("a", "acct_vendor_a", 12000);
+        }).then(function () {
+          return send("b", "acct_vendor_a", 75000);
+        }).then(function () {
+          return send("c", "acct_vendor_b", 30000);
+        }).then(function () {
+          return send("d", "acct_vendor_a", 45000);
+        }).then(function () {
+          return send("a", "acct_vendor_a", 12000);
+        }).then(function () {
+          PG.toast("Sample activity loaded", "ok");
+          markStep(0);
+        }).catch(function (e) {
+          PG.toast("Sample activity failed: " + (e && e.message ? e.message : "error"), "error");
+        }).then(function () {
+          sampling = false;
+          if (!alive) return;
+          clearNode(sampleStatus);
+          setDisabled(sampleBtn, false);
+          refresh();
+        });
+      }
+      sampleBtn.addEventListener("click", loadSample);
 
       /* ---------- filter bar ---------- */
       var form = PG.el("form", { class: "filters", attrs: { id: "filters", autocomplete: "off" } });
@@ -345,13 +505,23 @@
       receiptsPanel.body.appendChild(receiptsTable.table);
       split.appendChild(receiptsPanel.section);
 
-      function emptyRow(cols, text) {
+      function emptyRow(cols, text, btnText, handler) {
         return function () {
           var tr = PG.el("tr", { class: "empty-row" });
-          tr.appendChild(PG.el("td", { text: text, attrs: { colspan: String(cols) } }));
+          var td = PG.el("td", { attrs: { colspan: String(cols) } });
+          td.appendChild(PG.el("p", { class: "empty", text: text }));
+          if (btnText) {
+            var b = btnEl("btn", btnText);
+            b.addEventListener("click", handler);
+            td.appendChild(b);
+          }
+          tr.appendChild(td);
           return tr;
         };
       }
+      var emptyActionsAny = emptyRow(5, "No actions yet. Send one to see it here.", "Run demo action", runDemo);
+      var emptyActionsFiltered = emptyRow(5, "No actions match these filters.");
+      var emptyReceiptsAny = emptyRow(4, "Receipts appear when an action executes.", "Load sample activity", loadSample);
 
       function agentName(id) {
         return agentNames.get(id) || id;
@@ -423,7 +593,7 @@
 
       function renderActions() {
         var rows = actionsData.filter(passes);
-        PG.reconcile(actionsTable.tbody, rows, function (a) { return a.id; }, createActionRow, updateActionRow, emptyRow(5, "No actions match."));
+        PG.reconcile(actionsTable.tbody, rows, function (a) { return a.id; }, createActionRow, updateActionRow, (filters.state || filters.agent || filters.text || filters.from || filters.to) ? emptyActionsFiltered : emptyActionsAny);
         actionsPanel.setCount(rows.length);
         setDisabled(prevA, aPage.stack.length <= 1);
         setDisabled(nextA, !aPage.next);
@@ -435,7 +605,7 @@
 
       function renderReceipts() {
         var rows = visibleReceipts();
-        PG.reconcile(receiptsTable.tbody, rows, function (a) { return a.receipt.id; }, createReceiptRow, updateReceiptRow, emptyRow(4, "No receipts yet."));
+        PG.reconcile(receiptsTable.tbody, rows, function (a) { return a.receipt.id; }, createReceiptRow, updateReceiptRow, emptyReceiptsAny);
         receiptsPanel.setCount(rows.length);
         setDisabled(prevR, rPage.stack.length <= 1);
         setDisabled(nextR, !rPage.next);
@@ -466,6 +636,7 @@
         }).then(function (res) {
           if (res.status !== 200) throw new Error(errMsg(res));
           verdicts.set(rid, res.data);
+          if (res.data && res.data.valid) markStep(2);
           return res.data;
         }).catch(function (e) {
           PG.toast("Verify failed: " + (e && e.message ? e.message : "error"), "error");
@@ -504,7 +675,9 @@
           PG.api("GET", "/v1/approvals?status=pending&limit=50"),
           PG.api("GET", actionsUrl(filters.state, aPage)),
           PG.api("GET", actionsUrl("executed", rPage)),
-          PG.api("GET", "/v1/admin/agents")
+          PG.api("GET", "/v1/admin/agents"),
+          PG.api("GET", "/v1/actions?limit=100"),
+          PG.api("GET", "/mock/v1/_stats")
         ]).then(function (rs) {
           if (!alive) return;
           var agentList = rs[3].data && (Array.isArray(rs[3].data) ? rs[3].data : rs[3].data.agents);
@@ -522,6 +695,14 @@
             actionsData = rs[1].data.actions || [];
             aPage.next = rs[1].data.next_cursor || null;
             renderActions();
+          }
+          if (rs[4].status === 200 && rs[4].data) {
+            var all = rs[4].data.actions || [];
+            updateStats(all, rs[5].status === 200 ? rs[5].data : null);
+            if (!all.length && !sampleDone) {
+              sampleDone = true;
+              loadSample();
+            }
           }
           if (rs[2].status === 200 && rs[2].data && rStack === rPage) {
             receiptsData = rs[2].data.actions || [];

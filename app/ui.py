@@ -24,6 +24,7 @@ _HEADERS = {
 }
 _STATIC = {
     "ui.css": "text/css; charset=utf-8",
+    "ui-content.css": "text/css; charset=utf-8",
     "core.js": "text/javascript; charset=utf-8",
     "console.js": "text/javascript; charset=utf-8",
     "detail.js": "text/javascript; charset=utf-8",

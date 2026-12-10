@@ -1,0 +1,127 @@
+/* Console content layer: guide, stats, empty states. Tokens from ui.css with fallbacks. */
+.guide, .stats {
+  animation: pg-rise 240ms ease-out both;
+}
+.guide {
+  background: #fbe1d1;
+  color: #5d2a1a;
+  border-radius: 24px;
+  padding: var(--pad-card, 20px);
+  margin-bottom: var(--gap-section, 32px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-inner, 12px);
+}
+.guide-title {
+  font-family: ui-serif, Georgia, serif;
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.3;
+  margin: 0;
+  max-width: 48em;
+  color: #5d2a1a;
+}
+.guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--gap-inner, 12px);
+}
+.guide-step {
+  display: flex;
+  gap: var(--gap-inner, 12px);
+  align-items: flex-start;
+  padding: var(--gap-inner, 12px);
+  border-radius: 16px;
+  background: transparent;
+  border: 1px solid rgba(93, 42, 26, 0.25);
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+.guide-step.done {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: #5d2a1a;
+}
+.step-n {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 1px solid #5d2a1a;
+  text-align: center;
+  line-height: 22px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+.guide-step.done .step-n { background: #5d2a1a; color: #fbe1d1; }
+.step-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.step-text strong { font-weight: 600; font-size: 14px; }
+.step-hint { font-size: 13px; }
+.guide-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-inner, 12px); }
+.guide-note { margin: 0; font-size: 13px; flex: 1 1 280px; }
+.guide .btn.ghost {
+  background: transparent;
+  color: #5d2a1a;
+  border: 1px solid #5d2a1a;
+  border-radius: 9999px;
+  height: 32px;
+  padding: 0 var(--pad-control, 16px);
+}
+.guide .btn.ghost:disabled { opacity: 0.5; }
+.sample-status { font-size: 13px; }
+
+.dots span { animation: pg-dot 1.2s infinite ease-in-out; opacity: 0.2; }
+.dots span:nth-child(2) { animation-delay: 0.2s; }
+.dots span:nth-child(3) { animation-delay: 0.4s; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--gap-inner, 12px);
+  margin-bottom: var(--gap-section, 32px);
+}
+.stat {
+  background: #f2f2f3;
+  border-radius: 24px;
+  padding: var(--pad-card, 20px);
+  min-width: 0;
+}
+.stat-n {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  line-height: 1.2;
+  color: #17191c;
+}
+.stat-l { font-size: 12px; color: #777b86; margin-top: 4px; }
+
+.empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-inner, 12px); }
+.empty-state .empty, td .empty { margin: 0; color: #777b86; }
+td > .empty + .btn { margin-top: var(--gap-inner, 12px); }
+tr.empty-row td { height: auto; white-space: normal; }
+.approval .why { font-size: 12px; color: #777b86; }
+
+@keyframes pg-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pg-dot {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}
+
+@media (max-width: 900px) {
+  .stats { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 600px) {
+  .guide-steps { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .guide-title { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide, .stats, .dots span { animation: none; }
+  .dots span { opacity: 1; }
+  .guide-step, .step-n { transition: none; }
+}
