@@ -109,9 +109,44 @@ async def _sweep_forever() -> None:
             logger.warning(json.dumps({"event": "sweep_failed", "error": type(exc).__name__}))
 
 
+RECOVERY_STALE_SECONDS = 60
+
+
+def recover_at_startup() -> None:
+    now_dt = store.utcnow()
+    now = store.fmt_time(now_dt)
+    stale_before = store.fmt_time(now_dt - timedelta(seconds=RECOVERY_STALE_SECONDS))
+    conn = store.connect(config.DB_PATH)
+    try:
+        with store.transaction(conn):
+            failed = store.recover_interrupted(conn, now, stale_before)
+            for action_id in failed:
+                # An interrupted first request never stored its response; give replays the
+                # same failure body a live upstream failure would have produced.
+                conn.execute(
+                    "UPDATE actions SET response_status = 502, response_body_json = ?"
+                    " WHERE id = ? AND response_status = 0",
+                    (
+                        store.canonical_json(
+                            error_body(
+                                "upstream_error",
+                                "the money-moving API did not settle the transfer",
+                                {"action_id": action_id},
+                            )
+                        ),
+                        action_id,
+                    ),
+                )
+    finally:
+        conn.close()
+    for action_id in failed:
+        log_event("action_recovered", action_id, "failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store.init_db(config.DB_PATH)
+    recover_at_startup()
     app.state.sweep_task = asyncio.create_task(_sweep_forever())
     try:
         yield

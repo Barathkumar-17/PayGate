@@ -242,3 +242,28 @@ def list_actions(
 def receipt_id_for_action(conn: sqlite3.Connection, action_id: str) -> str | None:
     row = conn.execute("SELECT id FROM receipts WHERE action_id = ?", (action_id,)).fetchone()
     return row["id"] if row else None
+
+
+def recover_interrupted(conn: sqlite3.Connection, now: str, stale_before: str) -> list[str]:
+    """Startup sweep from 01-architecture.md. Never re-executes: after an unknown upstream
+    outcome a second call is exactly the double payment this service exists to prevent.
+    Returns the ids it failed. Caller holds the transaction."""
+    failed = [
+        row["id"]
+        for row in conn.execute(
+            "SELECT id FROM actions WHERE state = 'requested'"
+            " OR (state IN ('allowed', 'approved') AND decided_at <= ?)",
+            (stale_before,),
+        ).fetchall()
+    ]
+    conn.execute(
+        "UPDATE actions SET state = 'failed', failure_reason = 'request_interrupted',"
+        " updated_at = ? WHERE state = 'requested'",
+        (now,),
+    )
+    conn.execute(
+        "UPDATE actions SET state = 'failed', failure_reason = 'execution_interrupted',"
+        " updated_at = ? WHERE state IN ('allowed', 'approved') AND decided_at <= ?",
+        (now, stale_before),
+    )
+    return failed
