@@ -16,13 +16,12 @@ One process, one SQLite file, no queue and no external service. The money-moving
 
 ## Operator UI
 
-`/ui` is a single page for watching and steering the gateway; `/` redirects to it and `/docs` is the OpenAPI explorer. Type the admin key once into the field at the top: it is held in that browser tab's memory only, never stored, never in the page source or a URL. The page refreshes every 2 seconds and shows:
+`/ui` is the operator console; `/` redirects to it and `/docs` is the OpenAPI explorer. Type the admin key once into the top bar: it is held in that browser tab's memory only, never stored, never in the page source or a URL, and every page is served with a strict Content-Security-Policy. All `/ui` routes serve one shell and navigate in-page, so the key survives moving between them.
 
-- **Actions**: id, agent, amount, state and age across every agent.
-- **Pending approvals**: the summary line a human needs, with Approve and Deny (decided by the name in the Approver field).
-- **Receipts**: Verify checks the stored receipt; "Tamper +1 cent, verify" checks a copy with the amount changed and shows the field the signature check caught.
-
-Open it next to a terminal running `demo/run_demo.sh` to watch the three beats land.
+- `/ui`: pending approvals as cards (approve with `a`, deny with `d` on a focused card), a **Run demo action** button that provisions a demo agent through the admin API and sends a real 300.00 USD transfer that lands in Pending approvals, a filter bar (state, agent, id search, date range), and Actions and Receipts with cursor pagination, per-receipt Verify and Verify all. It refreshes every 2 seconds, updating rows in place.
+- `/ui/actions/{id}`: the full decision trace: the request as submitted, every policy rule with pass, fail, flagged or not evaluated, the approval record with who decided and when, the upstream result and the receipt with its verification.
+- `/ui/receipts/{id}`: the signed payload, key id and signature, Verify and a tamper check that shows the failing field, and a link back to the action.
+- `/ui/policies` and `/ui/agents`: every policy with its caps, approval threshold, risk ceiling and allowlists; every agent with its key prefix, status, created date, last action and an enable/disable toggle.
 
 ## Layout
 
@@ -35,7 +34,7 @@ Open it next to a terminal running `demo/run_demo.sh` to watch the three beats l
 | `app/executor.py` | The only reader of `UPSTREAM_API_KEY` and the only upstream caller |
 | `app/receipts.py` | Canonical JSON, signing, verification; the only holder of receipt keys |
 | `app/mock_upstream.py` | Fake transfer API at `/mock` |
-| `app/ui.py`, `app/ui.html` | Operator page at `/ui` |
+| `app/ui.py`, `app/ui_static/` | Operator console at `/ui`: shell, design tokens, router and pages |
 | `demo/seed.py`, `demo/run_demo.sh` | Demo data and the three beat demo |
 
 ## Run
