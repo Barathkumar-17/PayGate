@@ -122,3 +122,9 @@ def mock_stats(client: TestClient, admin: dict[str, str]) -> dict:
     response = client.get("/mock/v1/_stats", headers=admin)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+@pytest.fixture
+def ttl_one(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Request before `client` so the app is imported with a one second approval window."""
+    monkeypatch.setenv("APPROVAL_TTL_SECONDS", "1")

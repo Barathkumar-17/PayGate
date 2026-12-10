@@ -41,6 +41,27 @@ def decide(
     return cursor.rowcount == 1
 
 
+def expire_overdue(conn: sqlite3.Connection, now: str) -> list[str]:
+    """The expiry sweep from 05-approvals.md. Idempotent: a second run at the same `now` finds
+    nothing. Caller holds the transaction. Returns the action ids it expired."""
+    expired = [
+        row["id"]
+        for row in conn.execute(
+            "SELECT id FROM actions WHERE state = 'awaiting_approval' AND expires_at <= ?", (now,)
+        ).fetchall()
+    ]
+    conn.execute(
+        "UPDATE actions SET state = 'expired', reason_code = 'expired', updated_at = ?"
+        " WHERE state = 'awaiting_approval' AND expires_at <= ?",
+        (now, now),
+    )
+    conn.execute(
+        "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?",
+        (now,),
+    )
+    return expired
+
+
 def list_with_actions(conn: sqlite3.Connection, status: str, limit: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT approvals.*, actions.client_action_id, actions.agent_id, agents.name AS agent_name,"

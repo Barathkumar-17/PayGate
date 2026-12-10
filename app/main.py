@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -65,10 +66,48 @@ def bad_request(message: str, field: str | None = None) -> ApiError:
     return ApiError(400, "invalid_request", message, {"field": field} if field else {})
 
 
+SWEEP_INTERVAL_SECONDS: float = 5.0
+
+
+def run_expiry_sweep(conn: sqlite3.Connection) -> list[str]:
+    now = store.fmt_time(store.utcnow())
+    with store.transaction(conn):
+        expired = approvals.expire_overdue(conn, now)
+    for action_id in expired:
+        log_event("action_expired", action_id, "expired")
+    return expired
+
+
+def _sweep_once() -> None:
+    conn = store.connect(config.DB_PATH)
+    try:
+        run_expiry_sweep(conn)
+    finally:
+        conn.close()
+
+
+async def _sweep_forever() -> None:
+    # Backstop for held actions nobody reads; the lazy sweep covers everything a request touches.
+    while True:
+        await asyncio.sleep(SWEEP_INTERVAL_SECONDS)
+        try:
+            await asyncio.to_thread(_sweep_once)
+        except sqlite3.Error as exc:
+            logger.warning(json.dumps({"event": "sweep_failed", "error": type(exc).__name__}))
+
+
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store.init_db(config.DB_PATH)
-    yield
+    app.state.sweep_task = asyncio.create_task(_sweep_forever())
+    try:
+        yield
+    finally:
+        app.state.sweep_task.cancel()
+        try:
+            await app.state.sweep_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="PayGate", version="1", lifespan=lifespan)
@@ -144,6 +183,13 @@ def authenticate(request: Request, conn: sqlite3.Connection = Depends(get_conn))
                 raise ApiError(403, "agent_disabled", "agent is disabled")
             return Principal("agent", agent)
     raise ApiError(401, "invalid_api_key", "missing or invalid API key")
+
+
+def swept_conn(conn: sqlite3.Connection = Depends(get_conn)) -> sqlite3.Connection:
+    """Every request that reads or writes actions or approvals sees expiry already applied, so a
+    read can never show a live-looking approval whose window has closed."""
+    run_expiry_sweep(conn)
+    return conn
 
 
 def require_agent(principal: Principal = Depends(authenticate)) -> Principal:
@@ -564,7 +610,7 @@ def replay_existing(existing: sqlite3.Row, request_hash: str) -> Response:
 def create_action(
     principal: Principal = Depends(require_agent),
     body: Any = Depends(json_body),
-    conn: sqlite3.Connection = Depends(get_conn),
+    conn: sqlite3.Connection = Depends(swept_conn),
 ) -> Response:
     agent = principal.agent
     assert agent is not None
@@ -664,7 +710,7 @@ def list_approvals(
     status: str = "pending",
     limit: int = 20,
     _: Principal = Depends(require_admin),
-    conn: sqlite3.Connection = Depends(get_conn),
+    conn: sqlite3.Connection = Depends(swept_conn),
 ) -> dict[str, Any]:
     if status not in APPROVAL_STATUSES:
         raise invalid("status", f"status must be one of {', '.join(APPROVAL_STATUSES)}")
@@ -716,36 +762,42 @@ def decide_approval(
     """Steps 1 to 5 of 05-approvals.md for approve and deny, in one transaction. Returns the
     action row after its conditional update."""
     now = store.fmt_time(store.utcnow())
+    action: sqlite3.Row | None = None
     with store.transaction(conn):
         approval = approvals.get(conn, approval_id)
         if approval is None:
             raise ApiError(404, "not_found", "approval not found")
         if approval["status"] != "pending":
-            raise ApiError(
-                409,
-                "approval_not_pending",
-                "approval is not pending",
-                {"status": approval["status"]},
-            )
-        if not approvals.decide(conn, approval_id, verdict, now, decided_by, note):
+            raise not_pending(approval["status"])
+        if now >= approval["expires_at"]:
+            # The window closed after this request's sweep. The expiry must commit, so the
+            # refusal is raised only once the transaction is closed.
+            approvals.expire_overdue(conn, now)
+        elif not approvals.decide(conn, approval_id, verdict, now, decided_by, note):
             current = approvals.get(conn, approval_id)
-            raise ApiError(
-                409,
-                "approval_not_pending",
-                "approval is not pending",
-                {"status": current["status"] if current else "unknown"},
-            )
-        fields: dict[str, Any] = {"decided_at": now}
-        if verdict == "denied":
-            fields["reason_code"] = "approval_denied"
-        moved = store.transition(
-            conn, approval["action_id"], "awaiting_approval", verdict, now, **fields
-        )
-        if moved != 1:
-            raise ApiError(409, "state_conflict", "action is no longer awaiting approval")
-        action = store.get_action(conn, approval["action_id"])
+            raise not_pending(current["status"] if current else "unknown")
+        else:
+            action = _apply_verdict(conn, approval["action_id"], verdict, now)
+    if action is None:
+        raise not_pending("expired")
     log_event("approval_" + verdict, action["id"], action["state"])
     return action
+
+
+def not_pending(status: str) -> ApiError:
+    return ApiError(409, "approval_not_pending", "approval is not pending", {"status": status})
+
+
+def _apply_verdict(
+    conn: sqlite3.Connection, action_id: str, verdict: str, now: str
+) -> sqlite3.Row:
+    fields: dict[str, Any] = {"decided_at": now}
+    if verdict == "denied":
+        fields["reason_code"] = "approval_denied"
+    moved = store.transition(conn, action_id, "awaiting_approval", verdict, now, **fields)
+    if moved != 1:
+        raise ApiError(409, "state_conflict", "action is no longer awaiting approval")
+    return store.get_action(conn, action_id)
 
 
 @app.post("/v1/approvals/{approval_id}/approve")
@@ -753,7 +805,7 @@ def approve(
     approval_id: str,
     _: Principal = Depends(require_admin),
     body: Any = Depends(json_body),
-    conn: sqlite3.Connection = Depends(get_conn),
+    conn: sqlite3.Connection = Depends(swept_conn),
 ) -> Response:
     decided_by, note = parse_decision_body(body)
     action = decide_approval(conn, approval_id, "approved", decided_by, note)
@@ -761,3 +813,16 @@ def approve(
         conn, action["id"], "approved", stored_decision(action), first_response=False
     )
     return json_response(status, response)
+
+
+@app.post("/v1/approvals/{approval_id}/deny")
+def deny(
+    approval_id: str,
+    _: Principal = Depends(require_admin),
+    body: Any = Depends(json_body),
+    conn: sqlite3.Connection = Depends(swept_conn),
+) -> Response:
+    decided_by, note = parse_decision_body(body)
+    action = decide_approval(conn, approval_id, "denied", decided_by, note)
+    approval = approvals.get(conn, approval_id)
+    return json_response(200, action_view(action, stored_decision(action), approval))
