@@ -22,7 +22,7 @@ def test_duplicate_request_does_not_execute_twice(client, admin, demo_agent, db)
 
     assert mock_stats(client, admin)["calls"] == calls_before
     receipts = db.execute(
-        "SELECT count(*) FROM actions WHERE client_action_id = 'dup-0001'"
+        "SELECT count(*) FROM receipts WHERE action_id = ?", (first.json()["id"],)
     ).fetchone()[0]
     assert receipts == 1
 

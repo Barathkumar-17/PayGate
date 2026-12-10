@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import logging
 
-from app import approvals, config, executor, mock_upstream, policy, store
+from app import approvals, config, executor, mock_upstream, policy, receipts, store
 
 AGENT_KEY_PATTERN = re.compile(r"^pgk_live_[0-9a-f]{32}$")
 AGENT_KEY_PREFIX_LEN = 17
@@ -496,8 +496,17 @@ def approval_view(approval: sqlite3.Row | None) -> dict[str, Any] | None:
     }
 
 
+def receipt_view(receipt_id: str | None) -> dict[str, str] | None:
+    if receipt_id is None:
+        return None
+    return {"id": receipt_id, "url": f"/v1/receipts/{receipt_id}"}
+
+
 def action_view(
-    action: sqlite3.Row, decision: dict[str, Any], approval: sqlite3.Row | None = None
+    action: sqlite3.Row,
+    decision: dict[str, Any],
+    approval: sqlite3.Row | None = None,
+    receipt_id: str | None = None,
 ) -> dict[str, Any]:
     view = {
         "id": action["id"],
@@ -513,7 +522,7 @@ def action_view(
         "decision": decision,
         "approval": approval_view(approval),
         "execution": execution_view(action),
-        "receipt": None,
+        "receipt": receipt_view(receipt_id),
         "created_at": action["created_at"],
         "expires_at": action["expires_at"],
     }
@@ -564,12 +573,17 @@ def run_execution(
             raise ApiError(409, "state_conflict", "action changed state during execution")
         action = store.get_action(conn, action_id)
         approval = approvals.get(conn, action["approval_id"]) if action["approval_id"] else None
+        receipt_id = None
+        if result.settled:
+            # Same transaction as the move to executed: there is no executed without a receipt.
+            agent = store.get_agent(conn, action["agent_id"])
+            receipt_id = receipts.issue(conn, action, agent["name"], approval, now)
         if not first_response:
             # After a human decision the caller gets the action object; the stored first
             # response (the awaiting_approval body) stays what a replay returns.
-            status, body = 200, action_view(action, decision, approval)
+            status, body = 200, action_view(action, decision, approval, receipt_id)
         elif result.settled:
-            status, body = 201, action_view(action, decision, approval)
+            status, body = 201, action_view(action, decision, approval, receipt_id)
         else:
             status, body = 502, error_body(
                 "upstream_error",
