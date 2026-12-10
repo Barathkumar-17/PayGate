@@ -1,0 +1,11 @@
+data/
+*.db
+*.db-wal
+*.db-shm
+CLAUDE.md
+0[1-9]-*.md
+.env
+dev_receipt.key
+.venv/
+__pycache__/
+.pytest_cache/
