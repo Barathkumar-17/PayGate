@@ -1,8 +1,18 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from app import config  # noqa: F401  fail at import when required configuration is missing
+from app import config, store
 
-app = FastAPI(title="PayGate", version="1")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    store.init_db(config.DB_PATH)
+    yield
+
+
+app = FastAPI(title="PayGate", version="1", lifespan=lifespan)
 
 
 @app.get("/healthz")
