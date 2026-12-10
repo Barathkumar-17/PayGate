@@ -14,6 +14,16 @@ One process, one SQLite file, no queue and no external service. The money-moving
 
 `PATCH /v1/admin/policies/{id}` is planned and not in v1.
 
+## Operator UI
+
+`/ui` is a single page for watching and steering the gateway; `/` redirects to it and `/docs` is the OpenAPI explorer. Type the admin key once into the field at the top: it is held in that browser tab's memory only, never stored, never in the page source or a URL. The page refreshes every 2 seconds and shows:
+
+- **Actions**: id, agent, amount, state and age across every agent.
+- **Pending approvals**: the summary line a human needs, with Approve and Deny (decided by the name in the Approver field).
+- **Receipts**: Verify checks the stored receipt; "Tamper +1 cent, verify" checks a copy with the amount changed and shows the field the signature check caught.
+
+Open it next to a terminal running `demo/run_demo.sh` to watch the three beats land.
+
 ## Layout
 
 | File | Responsibility |
@@ -25,6 +35,7 @@ One process, one SQLite file, no queue and no external service. The money-moving
 | `app/executor.py` | The only reader of `UPSTREAM_API_KEY` and the only upstream caller |
 | `app/receipts.py` | Canonical JSON, signing, verification; the only holder of receipt keys |
 | `app/mock_upstream.py` | Fake transfer API at `/mock` |
+| `app/ui.py`, `app/ui.html` | Operator page at `/ui` |
 | `demo/seed.py`, `demo/run_demo.sh` | Demo data and the three beat demo |
 
 ## Run
