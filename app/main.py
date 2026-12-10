@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
-from app import approvals, config, executor, mock_upstream, policy, receipts, store
+from app import approvals, config, executor, mock_upstream, policy, receipts, store, ui
 from app.log import action_event as log_event
 from app.log import event as log_plain
 
@@ -158,6 +158,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="PayGate", version="1", lifespan=lifespan)
 app.include_router(mock_upstream.router, prefix="/mock")
+app.include_router(ui.router)
 
 
 @app.exception_handler(ApiError)

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayGate operator</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px 24px; color: #111; background: #fff; max-width: 1400px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 16px; margin: 24px 0 8px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #ccc; }
+  .bar label { font-size: 14px; }
+  input { font: inherit; padding: 4px 6px; }
+  button { font: inherit; font-size: 13px; padding: 2px 10px; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
+  th { background: #f4f4f4; font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .num { text-align: right; }
+  .empty { color: #555; font-style: italic; padding: 10px 8px; }
+  .ok { color: #0a6b2b; font-weight: 600; }
+  .bad { color: #a40000; font-weight: 600; }
+  #status { font-size: 13px; color: #333; }
+  .state-denied, .state-failed, .state-expired { color: #a40000; }
+  .state-executed { color: #0a6b2b; }
+  .state-awaiting_approval { color: #8a5a00; }
+</style>
+</head>
+<body>
+<h1>PayGate operator</h1>
+
+<div class="bar">
+  <form id="connect">
+    <label>Admin key <input id="key" type="password" autocomplete="off" size="28"></label>
+    <button type="submit">Connect</button>
+  </form>
+  <label>Approver name <input id="approver" value="operator" size="14" maxlength="64"></label>
+  <span id="status">Not connected. The key is held in this tab's memory only.</span>
+</div>
+
+<h2>Actions</h2>
+<table>
+  <thead><tr><th>id</th><th>agent</th><th class="num">amount</th><th>state</th><th>age</th></tr></thead>
+  <tbody id="actions"></tbody>
+</table>
+
+<h2>Pending approvals</h2>
+<table>
+  <thead><tr><th>id</th><th>summary</th><th>reasons</th><th>expires in</th><th></th></tr></thead>
+  <tbody id="approvals"></tbody>
+</table>
+
+<h2>Receipts</h2>
+<table>
+  <thead><tr><th>receipt</th><th>action</th><th class="num">amount</th><th>executed</th><th></th><th>verification</th></tr></thead>
+  <tbody id="receipts"></tbody>
+</table>
+
+<script>
+"use strict";
+// The admin key lives only in this variable: never in the page source, storage or the URL.
+let adminKey = "";
+let polling = null;
+let inFlight = false;
+const verifications = new Map();  // receipt id -> verify result, kept across refreshes
+const DEMO_HINT = "Run the demo: ADMIN_KEY=<key> BASE_URL=" + location.origin + " bash demo/run_demo.sh";
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  if (cls) node.className = cls;
+  return node;
+}
+
+function money(cents, currency) {
+  const whole = Math.floor(cents / 100);
+  const frac = String(cents % 100).padStart(2, "0");
+  return whole + "." + frac + " " + currency;
+}
+
+function duration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return s + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m " + (s % 60) + "s";
+  return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+}
+
+function secondsSince(iso) { return (Date.now() - Date.parse(iso)) / 1000; }
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: Object.assign(
+      { "Authorization": "Bearer " + adminKey },
+      body === undefined ? {} : { "Content-Type": "application/json" }
+    ),
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  let data = null;
+  try { data = await response.json(); } catch (_) { data = null; }
+  if (response.status === 401) {
+    stop("Admin key rejected. Enter it again.");
+    throw new Error("unauthorized");
+  }
+  return { status: response.status, data };
+}
+
+function emptyRow(tbody, columns, text) {
+  const row = el("tr");
+  const cell = el("td", text, "empty");
+  cell.colSpan = columns;
+  row.appendChild(cell);
+  tbody.replaceChildren(row);
+}
+
+function renderActions(actions, agentNames) {
+  const tbody = $("actions");
+  if (!actions.length) return emptyRow(tbody, 5, "No actions yet. " + DEMO_HINT);
+  tbody.replaceChildren(...actions.map((a) => {
+    const row = el("tr");
+    row.appendChild(el("td", a.id, "mono"));
+    row.appendChild(el("td", agentNames.get(a.agent_id) || a.agent_id, "mono"));
+    row.appendChild(el("td", money(a.amount_cents, a.currency), "mono num"));
+    row.appendChild(el("td", a.state, "state-" + a.state));
+    row.appendChild(el("td", duration(secondsSince(a.created_at))));
+    return row;
+  }));
+}
+
+function renderApprovals(approvals) {
+  const tbody = $("approvals");
+  if (!approvals.length) {
+    return emptyRow(tbody, 5, "Nothing waiting for a human. Beat 3 of the demo holds a 300.00 USD transfer here. " + DEMO_HINT);
+  }
+  tbody.replaceChildren(...approvals.map((p) => {
+    const row = el("tr");
+    row.appendChild(el("td", p.id, "mono"));
+    row.appendChild(el("td", p.summary));
+    row.appendChild(el("td", p.reasons.join(", "), "mono"));
+    row.appendChild(el("td", duration(-secondsSince(p.expires_at))));
+    const actions = el("td");
+    const approve = el("button", "Approve");
+    const deny = el("button", "Deny");
+    approve.onclick = () => decide(p, "approve");
+    deny.onclick = () => decide(p, "deny");
+    actions.append(approve, " ", deny);
+    row.appendChild(actions);
+    return row;
+  }));
+}
+
+function renderReceipts(actions) {
+  const tbody = $("receipts");
+  const withReceipts = actions.filter((a) => a.receipt);
+  if (!withReceipts.length) {
+    return emptyRow(tbody, 6, "No receipts yet. Every executed action gets one. " + DEMO_HINT);
+  }
+  tbody.replaceChildren(...withReceipts.map((a) => {
+    const row = el("tr");
+    row.appendChild(el("td", a.receipt.id, "mono"));
+    row.appendChild(el("td", a.id, "mono"));
+    row.appendChild(el("td", money(a.amount_cents, a.currency), "mono num"));
+    row.appendChild(el("td", a.execution ? a.execution.executed_at : "", "mono"));
+    const buttons = el("td");
+    const verify = el("button", "Verify");
+    const tamper = el("button", "Tamper +1 cent, verify");
+    verify.onclick = () => verifyReceipt(a.receipt.id, false);
+    tamper.onclick = () => verifyReceipt(a.receipt.id, true);
+    buttons.append(verify, " ", tamper);
+    row.appendChild(buttons);
+    const result = verifications.get(a.receipt.id);
+    const cell = el("td");
+    if (result) {
+      const text = result.valid
+        ? "valid"
+        : "invalid: " + result.reason + (result.field ? " (" + result.field + ")" : "");
+      cell.appendChild(el("span", (result.tampered ? "tampered copy: " : "") + text, result.valid ? "ok" : "bad"));
+    }
+    row.appendChild(cell);
+    return row;
+  }));
+}
+
+async function decide(approval, verdict) {
+  const decidedBy = $("approver").value.trim() || "operator";
+  try {
+    const { status, data } = await api("POST", "/v1/approvals/" + encodeURIComponent(approval.id) + "/" + verdict, { decided_by: decidedBy });
+    setStatus(status === 200
+      ? verdict + " " + approval.id + ": action " + data.state
+      : verdict + " " + approval.id + " refused: " + (data && data.error ? data.error.code : status));
+  } catch (_) { return; }
+  refresh();
+}
+
+async function verifyReceipt(receiptId, tamper) {
+  try {
+    const got = await api("GET", "/v1/receipts/" + encodeURIComponent(receiptId));
+    if (got.status !== 200) return setStatus("could not read " + receiptId);
+    const envelope = got.data;
+    if (tamper) envelope.receipt.payload.amount_cents += 1;
+    const checked = await api("POST", "/v1/receipts/verify", envelope);
+    verifications.set(receiptId, Object.assign({ tampered: tamper }, checked.data));
+  } catch (_) { return; }
+  refresh();
+}
+
+function setStatus(text) { $("status").textContent = text; }
+
+async function refresh() {
+  if (!adminKey || inFlight) return;
+  inFlight = true;
+  try {
+    const [actions, approvals, agents, stats] = await Promise.all([
+      api("GET", "/v1/actions?limit=50"),
+      api("GET", "/v1/approvals?status=pending&limit=50"),
+      api("GET", "/v1/admin/agents"),
+      api("GET", "/mock/v1/_stats"),
+    ]);
+    const agentNames = new Map((agents.data.agents || []).map((a) => [a.id, a.name]));
+    renderActions(actions.data.actions || [], agentNames);
+    renderApprovals(approvals.data.approvals || []);
+    renderReceipts(actions.data.actions || []);
+    const calls = stats.status === 200 ? stats.data.calls : "?";
+    setStatus("Connected. Upstream calls: " + calls + ". Refreshed " + new Date().toLocaleTimeString() + ", every 2s.");
+  } catch (error) {
+    if (error.message !== "unauthorized") setStatus("Refresh failed: " + error.message + ". Retrying.");
+  } finally {
+    inFlight = false;
+  }
+}
+
+function stop(message) {
+  adminKey = "";
+  if (polling) clearInterval(polling);
+  polling = null;
+  setStatus(message);
+}
+
+function showDisconnected() {
+  for (const [id, cols] of [["actions", 5], ["approvals", 5], ["receipts", 6]]) {
+    emptyRow($(id), cols, "Enter the admin key above to load data.");
+  }
+}
+
+$("connect").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const typed = $("key").value.trim();
+  $("key").value = "";
+  if (!typed) return;
+  adminKey = typed;
+  verifications.clear();
+  if (polling) clearInterval(polling);
+  polling = setInterval(refresh, 2000);
+  setStatus("Connecting...");
+  refresh();
+});
+
+showDisconnected();
+</script>
+</body>
+</html>
