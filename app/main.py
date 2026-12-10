@@ -1002,15 +1002,17 @@ def list_actions(
     state: str | None = None,
     limit: int = 20,
     cursor: str | None = None,
-    principal: Principal = Depends(require_agent),
+    principal: Principal = Depends(authenticate),
     conn: sqlite3.Connection = Depends(swept_conn),
 ) -> Response:
+    """An agent lists its own actions; the admin key lists every agent's, for the operator UI."""
     if state is not None and state not in ACTION_STATES:
         raise invalid("state", f"state must be one of {', '.join(ACTION_STATES)}")
     if not 1 <= limit <= 100:
         raise invalid("limit", "limit must be 1 to 100")
     before = _decode_cursor(cursor) if cursor else None
-    rows = store.list_actions(conn, principal.agent["id"], state, limit + 1, before)
+    agent_id = principal.agent["id"] if principal.agent is not None else None
+    rows = store.list_actions(conn, agent_id, state, limit + 1, before)
     page = rows[:limit]
     next_cursor = _encode_cursor(page[-1]) if len(rows) > limit else None
     return json_response(

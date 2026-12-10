@@ -231,14 +231,18 @@ def canonical_json(value: object) -> str:
 
 def list_actions(
     conn: sqlite3.Connection,
-    agent_id: str,
+    agent_id: str | None,
     state: str | None,
     limit: int,
     before: tuple[str, int] | None,
 ) -> list[sqlite3.Row]:
-    """Newest first. rowid breaks ties inside one second, so the order is insertion order."""
-    clauses = ["agent_id = ?"]
-    params: list[object] = [agent_id]
+    """Newest first. rowid breaks ties inside one second, so the order is insertion order.
+    agent_id None lists every agent's actions."""
+    clauses = ["1 = 1"]
+    params: list[object] = []
+    if agent_id is not None:
+        clauses.append("agent_id = ?")
+        params.append(agent_id)
     if state is not None:
         clauses.append("state = ?")
         params.append(state)

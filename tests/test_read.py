@@ -133,3 +133,18 @@ def test_list_only_shows_own_actions(client, admin, demo_agent, demo_policy):
     ).json()
     response = client.get("/v1/actions", headers={"Authorization": f"Bearer {other['api_key']}"})
     assert response.json() == {"actions": [], "next_cursor": None}
+
+
+def test_admin_lists_actions_of_every_agent(client, admin, demo_agent, demo_policy):
+    _post(client, demo_agent, "read-admin-1")
+    other = client.post(
+        "/v1/admin/agents", json={"name": "other", "policy_id": demo_policy["id"]}, headers=admin
+    ).json()
+    client.post(
+        "/v1/actions",
+        json=action_body(client_action_id="read-admin-2"),
+        headers={"Authorization": f"Bearer {other['api_key']}"},
+    )
+    listed = client.get("/v1/actions", headers=admin).json()["actions"]
+    assert {a["agent_id"] for a in listed} == {demo_agent["id"], other["id"]}
+    assert [a["client_action_id"] for a in listed] == ["read-admin-2", "read-admin-1"]
