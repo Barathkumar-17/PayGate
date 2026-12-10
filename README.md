@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/images/hero.png" alt="PayGate: every payment an agent makes goes through a policy, a human when needed, and a signed receipt" width="100%">
-</p>
-
 <h1 align="center">PayGate</h1>
 
 <p align="center">
@@ -23,6 +19,10 @@
   <a href="#design"><strong>Design</strong></a> ·
   <a href="#quickstart"><strong>Quickstart</strong></a> ·
   <a href="SECURITY.md"><strong>Security</strong></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/hero.png" alt="PayGate: every payment an agent makes goes through a policy, a human when needed, and a signed receipt" width="100%">
 </p>
 
 PayGate is a gateway for teams that let AI agents move money. It sits between the agent and a money-moving API and enforces four things: a policy check before any call, human approval when the amount or risk needs it, at-most-once execution per request, and an HMAC-signed receipt for every execution. The agent holds only a scoped PayGate key and never the upstream credential. It is one process with one SQLite file and no queue or external service. The money-moving API in this repo is an in-process mock mounted at `/mock`.
