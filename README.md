@@ -86,6 +86,12 @@ Without `PAYGATE_RECEIPT_KEYS` the server runs in development mode and writes a 
 | `PAYGATE_RECEIPT_KEYS` | dev key file | JSON object of key id to 64 hex characters |
 | `PAYGATE_RECEIPT_KEY_ID` | `k1` | Key id used for signing; must exist in the key map |
 
+## Known limitations
+
+- Inside `app/main.py`, validated request bodies and database rows travel as dicts and `sqlite3.Row`; only the policy boundary uses typed models (`Policy`, `ActionRequest`, `Decision`).
+- `PATCH /v1/admin/policies/{id}` is planned, not shipped; policy rows change only by direct database edit in v1.
+- The mock upstream keeps its transfers in memory, so `/mock` starts empty after every restart.
+
 ## Dependencies
 
 - `fastapi`: HTTP surface.

@@ -9,3 +9,4 @@ dev_receipt.key
 .venv/
 __pycache__/
 .pytest_cache/
+AGENTS.md
