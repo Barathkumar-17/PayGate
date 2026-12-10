@@ -7,6 +7,8 @@ from pathlib import Path
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from app import config
+
 router = APIRouter(include_in_schema=False)
 
 _DIR = Path(__file__).with_name("ui_static")
@@ -30,7 +32,16 @@ _STATIC = {
 
 
 def _shell() -> HTMLResponse:
-    return HTMLResponse((_DIR / "shell.html").read_text(encoding="utf-8"), headers=_HEADERS)
+    response = HTMLResponse((_DIR / "shell.html").read_text(encoding="utf-8"), headers=_HEADERS)
+    if config.DEMO_MODE:
+        # Lazy import: app.main imports this module, so a top-level import would be circular.
+        from app.main import DEMO_COOKIE, demo_token
+
+        response.set_cookie(
+            DEMO_COOKIE, demo_token(), max_age=43200, path="/",
+            httponly=True, samesite="lax", secure=True,
+        )
+    return response
 
 
 @router.get("/ui")

@@ -19,5 +19,7 @@ services:
         generateValue: true
       - key: PAYGATE_RECEIPT_KEY_ID
         value: k1
+      - key: PAYGATE_DEMO
+        value: "1"
       - key: APPROVAL_TTL_SECONDS
         value: "900"

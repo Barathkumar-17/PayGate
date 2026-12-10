@@ -10,6 +10,7 @@ services:
       PAYGATE_DB_PATH: /app/data/paygate.db
       PAYGATE_RECEIPT_KEYS: ${PAYGATE_RECEIPT_KEYS:-}
       PAYGATE_RECEIPT_KEY_ID: ${PAYGATE_RECEIPT_KEY_ID:-k1}
+      PAYGATE_DEMO: ${PAYGATE_DEMO:-1}
       APPROVAL_TTL_SECONDS: ${APPROVAL_TTL_SECONDS:-900}
     volumes:
       # SQLite file and the development receipt key both live here, so a restart keeps

@@ -34,11 +34,12 @@ pip install -r requirements.txt
 export PAYGATE_ADMIN_KEY=demo-admin-key
 export UPSTREAM_API_KEY=demo-upstream-key
 export UPSTREAM_BASE_URL=http://127.0.0.1:8000/mock
+export PAYGATE_DEMO=1                # console opens without a key; leave unset for real use
 
 uvicorn app.main:app --port 8000
 ```
 
-Open <http://localhost:8000/ui> and type the admin key into the top bar. In a second terminal run the demo script. It needs only the admin key: it creates its own policy and agent through `/v1/admin/*`, keeps the one-time agent key in memory, and runs three beats. Each run uses a fresh run id, so it can be repeated against the same database. It exits 0 when all three beats match.
+Open <http://localhost:8000/ui>; with `PAYGATE_DEMO=1` it opens without a key (otherwise type the admin key into the top bar). In a second terminal run the demo script. It needs only the admin key: it creates its own policy and agent through `/v1/admin/*`, keeps the one-time agent key in memory, and runs three beats. Each run uses a fresh run id, so it can be repeated against the same database. It exits 0 when all three beats match.
 
 ```bash
 ADMIN_KEY=demo-admin-key bash demo/run_demo.sh
@@ -107,6 +108,7 @@ Console and docs, served without a key (the console asks for the admin key in th
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PAYGATE_ADMIN_KEY` | required | Admin bearer key |
+| `PAYGATE_DEMO` | off | `1` serves the console a session cookie derived from the admin key, so anyone with the URL is admin. Demo only |
 | `UPSTREAM_API_KEY` | required | Upstream credential, read only by `app/executor.py` |
 | `PAYGATE_DB_PATH` | `data/paygate.db` | SQLite file (`/app/data/paygate.db` in the image) |
 | `UPSTREAM_BASE_URL` | `http://127.0.0.1:8000/mock` | Base URL of the money-moving API; in the container `http://127.0.0.1:$PORT/mock` |

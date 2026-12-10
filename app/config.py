@@ -29,6 +29,8 @@ def _int(name: str, default: int) -> int:
 
 
 ADMIN_KEY: str = _required("PAYGATE_ADMIN_KEY")
+# Demo mode lets the console open without typing a key; see SECURITY.md. Off unless set to "1".
+DEMO_MODE: bool = os.environ.get("PAYGATE_DEMO") == "1"
 DB_PATH: str = os.environ.get("PAYGATE_DB_PATH") or "data/paygate.db"
 UPSTREAM_BASE_URL: str = os.environ.get("UPSTREAM_BASE_URL") or "http://127.0.0.1:8000/mock"
 APPROVAL_TTL_SECONDS: int = _int("APPROVAL_TTL_SECONDS", 900)

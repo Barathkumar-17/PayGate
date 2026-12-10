@@ -18,6 +18,10 @@ You should get an acknowledgement within 7 days. Once a fix is ready it is relea
 
 Only the latest commit on `main` is supported. There are no release branches; fixes land on `main`.
 
+## Demo mode
+
+Demo mode (`PAYGATE_DEMO=1`, on for the hosted demo) issues a session cookie derived from the admin key on every `/ui` page so reviewers can explore without setup. The raw key never reaches the browser, but anyone with the URL gets admin access to that instance. It must be off for any real deployment.
+
 ## Scope
 
 In scope:
@@ -29,6 +33,7 @@ In scope:
 
 Out of scope:
 
+- findings that rely on demo mode being on (see Demo mode above);
 - the mock upstream (`app/mock_upstream.py`, `/mock/*`), which stands in for a real money-moving API;
 - the development receipt key (`data/dev_receipt.key`, generated when `PAYGATE_RECEIPT_KEYS` is unset);
 - anything in `demo/`, including the seed script and the demo run script;

@@ -217,8 +217,24 @@ def _hash_key(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
+DEMO_COOKIE = "paygate_demo"
+
+
+def demo_token() -> str:
+    """Session token for demo mode: a keyed hash, so the cookie never carries the admin key."""
+    return hmac.new(
+        config.ADMIN_KEY.encode("utf-8"), b"paygate-demo-session-v1", hashlib.sha256
+    ).hexdigest()
+
+
 def authenticate(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> Principal:
     header = request.headers.get("authorization", "")
+    # Only a request with no Authorization header at all may fall back to the demo cookie, so a
+    # wrong bearer still fails closed.
+    if not header and config.DEMO_MODE:
+        cookie = request.cookies.get(DEMO_COOKIE, "")
+        if hmac.compare_digest(cookie.encode("utf-8"), demo_token().encode("utf-8")):
+            return Principal("admin")
     scheme, _, key = header.partition(" ")
     key = key.strip()
     if scheme.lower() != "bearer" or not key:
