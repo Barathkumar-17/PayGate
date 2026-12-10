@@ -107,3 +107,12 @@ def test_agent_key_path_unaffected(demo_client):
     assert ok.status_code in (200, 201), ok.text
     # An agent key stays an agent: admin routes remain forbidden even with the cookie present.
     assert demo_client.get("/v1/admin/agents", headers={**COOKIE, **agent_headers}).status_code == 403
+
+
+def test_demo_cookie_reads_mock_stats_only_in_demo_mode(demo_client):
+    from app.main import DEMO_COOKIE, demo_token
+
+    headers = {"Cookie": f"{DEMO_COOKIE}={demo_token()}"}
+    assert demo_client.get("/mock/v1/_stats", headers=headers).status_code == 200
+    bad = {"Cookie": f"{DEMO_COOKIE}=forged"}
+    assert demo_client.get("/mock/v1/_stats", headers=bad).status_code == 401

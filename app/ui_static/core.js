@@ -4,6 +4,8 @@
   "use strict";
 
   var adminKey = null;
+  // Sentinel for a cookie-backed demo session; never sent anywhere, compared by identity.
+  var DEMO_SESSION = {};
   var pages = {};
   var current = null; // {page, root}
   var pollers = [];
@@ -45,6 +47,14 @@
     if (node.textContent !== s) node.textContent = s;
   }
 
+  function markNew(node) {
+    node.classList.add("is-new");
+    node.addEventListener("animationend", function done() {
+      node.classList.remove("is-new");
+      node.removeEventListener("animationend", done);
+    });
+  }
+
   function reconcile(container, items, keyOf, create, update, emptyFactory) {
     var existing = {};
     var emptyNode = null;
@@ -74,6 +84,8 @@
       if (!node) {
         node = create(item);
         node.setAttribute("data-key", key);
+        // Only rows that arrive after the first render get the arrival highlight.
+        if (container.hasAttribute("data-filled")) markNew(node);
       }
       update(node, item);
       wanted.push(node);
@@ -81,6 +93,7 @@
     Object.keys(existing).forEach(function (k) {
       if (!seen[k]) container.removeChild(existing[k]);
     });
+    container.setAttribute("data-filled", "1");
     var cursor = container.firstChild;
     wanted.forEach(function (node) {
       if (cursor === node) {
@@ -271,8 +284,11 @@
   /* ---------- network ---------- */
 
   function request(key, method, path, body) {
-    var headers = { Accept: "application/json", Authorization: "Bearer " + key };
-    var init = { method: method, headers: headers, cache: "no-store", credentials: "omit" };
+    var headers = { Accept: "application/json" };
+    // A demo session authenticates with the server's HttpOnly cookie, never a key in JS.
+    var demo = key === DEMO_SESSION;
+    if (!demo) headers.Authorization = "Bearer " + key;
+    var init = { method: method, headers: headers, cache: "no-store", credentials: demo ? "same-origin" : "omit" };
     if (body !== undefined && body !== null) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
@@ -412,7 +428,7 @@
 
   function renderConnect() {
     var form = $("connect");
-    if (!form) return;
+    if (!form || adminKey === DEMO_SESSION) return;
     var input = $("key");
     var btn = form.querySelector("button");
     if (adminKey) {
@@ -426,6 +442,8 @@
 
   function disconnect(reason) {
     var wasConnected = adminKey !== null;
+    // A dead demo session falls back to the key gate, so the form has to come back.
+    if (adminKey === DEMO_SESSION) restoreConnectForm();
     clearToasts();
     adminKey = null;
     stopPollers();
@@ -475,6 +493,36 @@
     });
   }
 
+  /* ---------- demo session ---------- */
+
+  var connectSlot = null;
+
+  function removeConnectForm() {
+    var form = $("connect");
+    if (!form || !form.parentNode) return;
+    connectSlot = { parent: form.parentNode, next: form.nextSibling, form: form };
+    form.parentNode.removeChild(form);
+  }
+
+  function restoreConnectForm() {
+    if (!connectSlot || $("connect")) return;
+    connectSlot.parent.insertBefore(connectSlot.form, connectSlot.next);
+    connectSlot = null;
+  }
+
+  // One probe with no Authorization header: 200 means the server issued a demo session
+  // cookie, so the console opens with no key prompt. Anything else keeps the key gate.
+  function tryDemoSession() {
+    return request(DEMO_SESSION, "GET", "/v1/admin/agents").then(function (r) {
+      if (r.status !== 200) return false;
+      adminKey = DEMO_SESSION;
+      gateMessage = "";
+      removeConnectForm();
+      setDot("on", "Demo session");
+      return true;
+    }, function () { return false; });
+  }
+
   /* ---------- boot ---------- */
 
   function start() {
@@ -504,7 +552,7 @@
     window.addEventListener("popstate", route);
     renderConnect();
     setDot("off");
-    route();
+    tryDemoSession().then(function () { route(); });
   }
 
   window.PG = {

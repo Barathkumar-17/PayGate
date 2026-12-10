@@ -32,7 +32,15 @@ def _bearer(request: Request) -> str:
 
 
 def _is_admin(request: Request) -> bool:
-    return hmac.compare_digest(_bearer(request).encode("utf-8"), config.ADMIN_KEY.encode("utf-8"))
+    if hmac.compare_digest(_bearer(request).encode("utf-8"), config.ADMIN_KEY.encode("utf-8")):
+        return True
+    # The demo console reads _stats with its session cookie, the same rule app.main applies.
+    if config.DEMO_MODE and not request.headers.get("authorization"):
+        from app.main import DEMO_COOKIE, demo_token  # deferred: app.main imports this module
+
+        cookie = request.cookies.get(DEMO_COOKIE, "")
+        return hmac.compare_digest(cookie.encode("utf-8"), demo_token().encode("utf-8"))
+    return False
 
 
 def _has_upstream_key(request: Request) -> bool:
