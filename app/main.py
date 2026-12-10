@@ -383,6 +383,9 @@ def _agent_view(agent: sqlite3.Row) -> dict[str, Any]:
         "name": agent["name"],
         "policy_id": agent["policy_id"],
         "status": agent["status"],
+        # Only the hex after the fixed scheme: the stored prefix is never echoed key-shaped.
+        "key_prefix_hex": agent["api_key_prefix"][len("pgk_live_"):],
+        "last_action_at": agent["last_action_at"],
         "created_at": agent["created_at"],
     }
 
@@ -456,7 +459,7 @@ def create_agent(
         if store.agent_name_taken(conn, name):
             raise ApiError(409, "state_conflict", "an agent with this name already exists")
         agent_id, api_key = issue_agent(conn, name, policy_id, now)
-    agent = store.get_agent(conn, agent_id)
+    agent = store.get_agent_with_activity(conn, agent_id)
     return {**_agent_view(agent), "api_key": api_key}
 
 
@@ -465,6 +468,41 @@ def list_agents(
     _: Principal = Depends(require_admin), conn: sqlite3.Connection = Depends(get_conn)
 ) -> dict[str, Any]:
     return {"agents": [_agent_view(agent) for agent in store.list_agents(conn)]}
+
+
+@app.get("/v1/admin/policies")
+def list_policies(
+    _: Principal = Depends(require_admin), conn: sqlite3.Connection = Depends(get_conn)
+) -> dict[str, Any]:
+    return {"policies": [_policy_view(policy) for policy in store.list_policies(conn)]}
+
+
+def _set_agent_status(conn: sqlite3.Connection, agent_id: str, status: str) -> dict[str, Any]:
+    now = store.fmt_time(store.utcnow())
+    with store.transaction(conn):
+        if not store.set_agent_status(conn, agent_id, status, now):
+            raise ApiError(404, "not_found", "agent not found")
+    agent = store.get_agent_with_activity(conn, agent_id)
+    assert agent is not None
+    return _agent_view(agent)
+
+
+@app.post("/v1/admin/agents/{agent_id}/disable")
+def disable_agent(
+    agent_id: str,
+    _: Principal = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict[str, Any]:
+    return _set_agent_status(conn, agent_id, "disabled")
+
+
+@app.post("/v1/admin/agents/{agent_id}/enable")
+def enable_agent(
+    agent_id: str,
+    _: Principal = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict[str, Any]:
+    return _set_agent_status(conn, agent_id, "active")
 
 
 # ---------------------------------------------------------------- actions
@@ -780,6 +818,30 @@ def decide_new_action(
 APPROVAL_STATUSES = ("pending", "approved", "denied", "expired")
 
 
+def _approval_entry(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "status": row["status"],
+        "action": {
+            "id": row["action_id"],
+            "client_action_id": row["client_action_id"],
+            "agent_id": row["agent_id"],
+            "agent_name": row["agent_name"],
+            "endpoint": row["endpoint"],
+            "payee": row["payee"],
+            "amount_cents": row["amount_cents"],
+            "currency": row["currency"],
+            "risk_tier": row["risk_tier"],
+        },
+        "summary": approvals.summary(row),
+        "reasons": json.loads(row["reasons_json"]),
+        "requested_at": row["requested_at"],
+        "expires_at": row["expires_at"],
+        "approve_url": f"/v1/approvals/{row['id']}/approve",
+        "deny_url": f"/v1/approvals/{row['id']}/deny",
+    }
+
+
 @app.get("/v1/approvals")
 def list_approvals(
     status: str = "pending",
@@ -791,32 +853,28 @@ def list_approvals(
         raise invalid("status", f"status must be one of {', '.join(APPROVAL_STATUSES)}")
     if not 1 <= limit <= 100:
         raise invalid("limit", "limit must be 1 to 100")
-    entries = []
-    for row in approvals.list_with_actions(conn, status, limit):
-        entries.append(
-            {
-                "id": row["id"],
-                "status": row["status"],
-                "action": {
-                    "id": row["action_id"],
-                    "client_action_id": row["client_action_id"],
-                    "agent_id": row["agent_id"],
-                    "agent_name": row["agent_name"],
-                    "endpoint": row["endpoint"],
-                    "payee": row["payee"],
-                    "amount_cents": row["amount_cents"],
-                    "currency": row["currency"],
-                    "risk_tier": row["risk_tier"],
-                },
-                "summary": approvals.summary(row),
-                "reasons": json.loads(row["reasons_json"]),
-                "requested_at": row["requested_at"],
-                "expires_at": row["expires_at"],
-                "approve_url": f"/v1/approvals/{row['id']}/approve",
-                "deny_url": f"/v1/approvals/{row['id']}/deny",
-            }
-        )
-    return {"approvals": entries}
+    return {
+        "approvals": [
+            _approval_entry(row) for row in approvals.list_with_actions(conn, status, limit)
+        ]
+    }
+
+
+@app.get("/v1/approvals/{approval_id}")
+def get_approval(
+    approval_id: str,
+    _: Principal = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(swept_conn),
+) -> dict[str, Any]:
+    row = approvals.get_with_action(conn, approval_id)
+    if row is None:
+        raise ApiError(404, "not_found", "approval not found")
+    return {
+        **_approval_entry(row),
+        "decided_by": row["decided_by"],
+        "decided_at": row["decided_at"],
+        "decision_note": row["decision_note"],
+    }
 
 
 def parse_decision_body(body: Any) -> tuple[str, str | None]:

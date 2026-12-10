@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayGate operator</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/ui/static/ui.css">
+<script defer src="/ui/static/core.js"></script>
+<script defer src="/ui/static/console.js"></script>
+<script defer src="/ui/static/detail.js"></script>
+<script defer src="/ui/static/admin.js"></script>
+</head>
+<body>
+<header id="bar">
+  <a class="brand" data-link href="/ui">PayGate</a>
+  <nav id="nav">
+    <a data-link href="/ui">Console</a>
+    <a data-link href="/ui/policies">Policies</a>
+    <a data-link href="/ui/agents">Agents</a>
+  </nav>
+  <div class="bar-right">
+    <span id="status-dot" class="off" title="Not connected"></span>
+    <form id="connect" autocomplete="off">
+      <input id="key" type="password" placeholder="Admin key" aria-label="Admin key" autocomplete="off">
+      <button class="btn" type="submit">Connect</button>
+    </form>
+  </div>
+</header>
+<main id="view" class="wrap"></main>
+<div id="toasts" aria-live="polite"></div>
+<noscript><p class="wrap">The operator console needs JavaScript.</p></noscript>
+</body>
+</html>
