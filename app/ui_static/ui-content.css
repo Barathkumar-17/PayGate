@@ -3,8 +3,8 @@
   animation: pg-rise 240ms ease-out both;
 }
 .guide {
-  background: #fbe1d1;
-  color: #5d2a1a;
+  background: var(--guide-bg);
+  color: var(--guide-fg);
   border-radius: 24px;
   padding: var(--pad-card, 20px);
   margin-bottom: 0;
@@ -13,14 +13,14 @@
   gap: var(--gap-inner, 12px);
 }
 .guide-title {
-  font-family: ui-serif, "Iowan Old Style", "Source Serif 4", Georgia, serif;
-  font-weight: 400;
-  letter-spacing: -0.015em;
+  font-family: var(--sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   font-size: 28px;
   line-height: 1.3;
   margin: 0;
   max-width: 48em;
-  color: #5d2a1a;
+  color: var(--guide-fg);
 }
 .guide-steps {
   list-style: none;
@@ -37,26 +37,26 @@
   padding: var(--gap-inner, 12px);
   border-radius: 16px;
   background: transparent;
-  border: 1px solid rgba(93, 42, 26, 0.25);
+  border: 1px solid var(--guide-line);
   transition: background-color 160ms ease-out;
 }
 .guide-step.done {
-  background: rgba(255, 255, 255, 0.55);
-  border-color: #5d2a1a;
+  background: var(--guide-done);
+  border-color: var(--guide-fg);
 }
 .step-n {
   flex: none;
   width: 24px;
   height: 24px;
   border-radius: 9999px;
-  border: 1px solid #5d2a1a;
+  border: 1px solid var(--guide-fg);
   text-align: center;
   line-height: 22px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   transition: background-color 160ms ease-out, color 160ms ease-out;
 }
-.guide-step.done .step-n { background: #5d2a1a; color: #fbe1d1; }
+.guide-step.done .step-n { background: var(--guide-fg); color: var(--guide-bg); }
 .step-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .step-text strong { font-weight: 600; font-size: 14px; }
 .step-hint { font-size: 13px; }
@@ -64,13 +64,13 @@
 .guide-note { margin: 0; font-size: 13px; flex: 1 1 280px; }
 .guide .btn.ghost {
   background: transparent;
-  color: #5d2a1a;
-  border: 1px solid #5d2a1a;
+  color: var(--guide-fg);
+  border: 1px solid var(--guide-fg);
   border-radius: 9999px;
   height: 32px;
   padding: 0 16px;
 }
-.guide .btn.ghost:hover { background: #5d2a1a; color: #fbe1d1; }
+.guide .btn.ghost:hover { background: var(--guide-fg); color: var(--guide-bg); }
 .guide .btn.ghost:disabled { opacity: 0.5; }
 .sample-status { font-size: 13px; }
 
@@ -85,26 +85,26 @@
   margin-bottom: 0;
 }
 .stat {
-  background: #ffffff;
-  border: 1px solid #ececec;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
   border-radius: 16px;
   padding: var(--pad-card, 20px);
   min-width: 0;
 }
 .stat-n {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-size: 28px;
   line-height: 1.2;
-  color: #17191c;
+  color: var(--ink);
 }
-.stat-l { font-size: 12px; color: #777b86; margin-top: 4px; }
+.stat-l { font-size: 12px; color: var(--slate); margin-top: 4px; }
 
 .empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-inner, 12px); }
-.empty-state .empty, td .empty { margin: 0; color: #777b86; }
+.empty-state .empty, td .empty { margin: 0; color: var(--slate); }
 td > .empty + .btn { margin-top: var(--gap-inner, 12px); }
 tr.empty-row td { height: auto; white-space: normal; }
-.approval .why { font-size: 13px; color: #777b86; }
+.approval .why { font-size: 13px; color: var(--slate); }
 
 @keyframes pg-rise {
   from { opacity: 0; transform: translateY(8px); }
@@ -128,3 +128,19 @@ tr.empty-row td { height: auto; white-space: normal; }
   .dots span { opacity: 1; }
   .guide-step, .step-n { transition: none; }
 }
+
+table.data col.c-pol-name { width: 15%; }
+table.data col.c-pol-id { width: 15%; }
+table.data col.c-pol-caps { width: 19%; }
+table.data col.c-pol-approval { width: 11%; }
+table.data col.c-pol-risk { width: 9%; }
+table.data col.c-pol-endpoints { width: 12%; }
+table.data col.c-pol-payees { width: 11%; }
+table.data col.c-pol-enabled { width: 8%; }
+table.data col.c-agt-name { width: 20%; }
+table.data col.c-agt-id { width: 15%; }
+table.data col.c-agt-key { width: 15%; }
+table.data col.c-agt-status { width: 10%; }
+table.data col.c-agt-created { width: 17%; }
+table.data col.c-agt-last { width: 11%; }
+table.data col.c-agt-toggle { width: 12%; }

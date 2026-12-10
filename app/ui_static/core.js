@@ -170,22 +170,48 @@
 
   /* ---------- components ---------- */
 
-  function copyButton(value) {
-    return el("button", {
-      "class": "copy", text: "Copy", title: "Copy " + value, attrs: { type: "button", "aria-label": "Copy " + value },
-      on: {
-        click: function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          var clip = navigator.clipboard;
-          if (!clip || !clip.writeText) { toast("Copy is not available here", "error"); return; }
-          clip.writeText(String(value)).then(
-            function () { toast("Copied", "ok"); },
-            function () { toast("Copy failed", "error"); }
-          );
-        }
-      }
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function svgIcon(cls, paths) {
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", "14");
+    svg.setAttribute("height", "14");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.setAttribute("class", cls);
+    paths.forEach(function (d) {
+      var path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
     });
+    return svg;
+  }
+
+  // An icon after the id, like most consoles: the id keeps its width and truncates before the
+  // icon, so the control never covers the value. It flips to a check mark for a moment on copy.
+  function copyButton(value) {
+    var btn = el("button", {
+      "class": "copy", title: "Copy", attrs: { type: "button", "aria-label": "Copy " + value }
+    });
+    btn.appendChild(svgIcon("ic-copy", ["M5.5 1.5h7a2 2 0 0 1 2 2v7", "M1.5 5.5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z"]));
+    btn.appendChild(svgIcon("ic-check", ["M3 8.5l3.2 3L13 4.5"]));
+    btn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var clip = navigator.clipboard;
+      if (!clip || !clip.writeText) { toast("Copy is not available here", "error"); return; }
+      clip.writeText(String(value)).then(
+        function () {
+          btn.classList.add("copied");
+          btn.setAttribute("title", "Copied");
+          toast("Copied " + value, "ok");
+          setTimeout(function () { btn.classList.remove("copied"); btn.setAttribute("title", "Copy"); }, 1200);
+        },
+        function () { toast("Copy failed", "error"); }
+      );
+    });
+    return btn;
   }
 
   function idCell(value, opts) {
@@ -302,13 +328,12 @@
   /* ---------- dot ---------- */
 
   function setDot(kind, title) {
-    var dot = $("status-dot");
-    if (!dot) return;
-    if (dot.className !== kind) dot.className = kind;
-    var t = title || (kind === "on" ? "Connected" : kind === "error" ? "Error" : "Not connected");
-    if (dot.title !== t) dot.title = t;
     var st = $("status-text");
-    if (st) text(st, t);
+    if (!st) return;
+    var t = title || (kind === "on" ? "Connected" : kind === "error" ? "Error" : "Not connected");
+    if (kind === "on") t += " \u00b7 live";
+    if (st.textContent !== t) text(st, t);
+    st.dataset.state = kind;
   }
 
   /* ---------- network ---------- */
@@ -589,7 +614,25 @@
 
   /* ---------- boot ---------- */
 
+  function setupTheme() {
+    var btn = $("theme-toggle");
+    if (!btn) return;
+    function paint() {
+      var dark = document.documentElement.dataset.theme === "dark";
+      btn.setAttribute("aria-pressed", dark ? "true" : "false");
+      text(btn, dark ? "Light" : "Dark");
+    }
+    btn.addEventListener("click", function () {
+      var next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("paygate-theme", next); } catch (e) { /* ignore */ }
+      paint();
+    });
+    paint();
+  }
+
   function start() {
+    setupTheme();
     var form = $("connect");
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();

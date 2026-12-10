@@ -66,14 +66,14 @@
       clear(root);
       var panel = PG.panel("Policies", { count: true });
       var t = PG.table({ columns: [
-        { label: "Name", cls: "w-15" },
-        { label: "Id", cls: "w-15", narrowHide: true },
-        { label: "Caps", cls: "w-25" },
-        { label: "Approval at", cls: "w-10", align: "right", narrowHide: true },
-        { label: "Risk ceiling", cls: "w-10", narrowHide: true },
-        { label: "Endpoints", cls: "w-15", narrowHide: true },
-        { label: "Payees", cls: "w-15", narrowHide: true },
-        { label: "Enabled", cls: "w-10" }
+        { label: "Name", cls: "c-pol-name" },
+        { label: "Id", cls: "c-pol-id", narrowHide: true },
+        { label: "Caps", cls: "c-pol-caps" },
+        { label: "Approval at", cls: "c-pol-approval", align: "right", narrowHide: true },
+        { label: "Risk ceiling", cls: "c-pol-risk", narrowHide: true },
+        { label: "Endpoints", cls: "c-pol-endpoints", narrowHide: true },
+        { label: "Payees", cls: "c-pol-payees", narrowHide: true },
+        { label: "Enabled", cls: "c-pol-enabled" }
       ] });
       t.table.classList.add("wrap-rows");
       panel.body.appendChild(t.table);
@@ -134,13 +134,13 @@
       clear(root);
       var panel = PG.panel("Agents", { count: true });
       var t = PG.table({ columns: [
-        { label: "Name", cls: "w-25" },
-        { label: "Id", cls: "w-15", narrowHide: true },
-        { label: "Key", cls: "w-15", narrowHide: true },
-        { label: "Status", cls: "w-10" },
-        { label: "Created", cls: "w-15", narrowHide: true },
-        { label: "Last action", cls: "w-15", narrowHide: true },
-        { label: "Toggle", cls: "w-15" }
+        { label: "Name", cls: "c-agt-name" },
+        { label: "Id", cls: "c-agt-id", narrowHide: true },
+        { label: "Key", cls: "c-agt-key", narrowHide: true },
+        { label: "Status", cls: "c-agt-status" },
+        { label: "Created", cls: "c-agt-created", narrowHide: true },
+        { label: "Last action", cls: "c-agt-last", narrowHide: true },
+        { label: "Toggle", cls: "c-agt-toggle" }
       ] });
       panel.body.appendChild(t.table);
       root.appendChild(panel.section);

@@ -194,8 +194,14 @@
         var why = PG.el("div", { class: "why" });
         var expires = PG.el("div", { class: "expires" });
         var meta = PG.el("div", { class: "meta" });
-        meta.appendChild(PG.idCell(item.id));
-        meta.appendChild(PG.idCell(item.action.id, { href: "/ui/actions/" + item.action.id, copy: false }));
+        // One labelled line per id, so the two ids never run together.
+        [["Approval", PG.idCell(item.id)],
+         ["Action", PG.idCell(item.action.id, { href: "/ui/actions/" + item.action.id })]].forEach(function (pair) {
+          var line = PG.el("div", { class: "meta-line" });
+          line.appendChild(PG.el("span", { class: "meta-label", text: pair[0] }));
+          line.appendChild(pair[1]);
+          meta.appendChild(line);
+        });
         var actions = PG.el("div", { class: "actions" });
         var approveBtn = PG.el("button", { class: "btn primary approve", text: "Approve", attrs: { type: "button", "aria-label": "Approve" } });
         var denyBtn = PG.el("button", { class: "btn deny", text: "Deny", attrs: { type: "button", "aria-label": "Deny" } });
@@ -485,11 +491,11 @@
       var nextA = PG.el("button", { class: "btn small", text: "Next", attrs: { id: "actions-next", type: "button", "aria-label": "Next page of actions" } });
       var actionsPanel = PG.panel("Actions", { count: true, actions: [prevA, nextA] });
       var actionsTable = PG.table({ columns: [
-        { label: "Id", cls: "w-24" },
-        { label: "Agent", cls: "w-22", narrowHide: true },
-        { label: "Amount", cls: "w-20", align: "right" },
-        { label: "State", cls: "w-22" },
-        { label: "Age", cls: "w-12", narrowHide: true }
+        { label: "Id", cls: "c-act-id" },
+        { label: "Agent", cls: "c-act-agent", narrowHide: true },
+        { label: "Amount", cls: "c-act-amount", align: "right" },
+        { label: "State", cls: "c-act-state" },
+        { label: "Age", cls: "c-act-age", narrowHide: true }
       ] });
       actionsPanel.body.appendChild(actionsTable.table);
       split.appendChild(actionsPanel.section);
@@ -499,10 +505,10 @@
       var nextR = PG.el("button", { class: "btn small", text: "Next", attrs: { id: "receipts-next", type: "button", "aria-label": "Next page of receipts" } });
       var receiptsPanel = PG.panel("Receipts", { count: true, actions: [verifyAll, prevR, nextR] });
       var receiptsTable = PG.table({ columns: [
-        { label: "Receipt", cls: "w-30" },
-        { label: "Action", cls: "w-30", narrowHide: true },
-        { label: "Amount", cls: "w-20", align: "right" },
-        { label: "Check", cls: "w-20" }
+        { label: "Receipt", cls: "c-rcp-id" },
+        { label: "Action", cls: "c-rcp-action", narrowHide: true },
+        { label: "Amount", cls: "c-rcp-amount", align: "right" },
+        { label: "Check", cls: "c-rcp-check" }
       ] });
       receiptsPanel.body.appendChild(receiptsTable.table);
       split.appendChild(receiptsPanel.section);

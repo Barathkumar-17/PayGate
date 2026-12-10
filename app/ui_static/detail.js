@@ -167,10 +167,10 @@
 
       var tracePanel = PG.panel("Policy trace");
       var traceTable = PG.table({ columns: [
-        { label: "Step", cls: "w-10" },
-        { label: "Rule", cls: "w-30" },
-        { label: "Reason code", cls: "w-30", narrowHide: true },
-        { label: "Result", cls: "w-20" }
+        { label: "Step", cls: "w-step" },
+        { label: "Rule", cls: "w-35" },
+        { label: "Reason code", cls: "w-35", narrowHide: true },
+        { label: "Result", cls: "w-22" }
       ] });
       var traceMsg = PG.el("p", { class: "muted" });
       tracePanel.body.appendChild(traceTable.table);
@@ -360,6 +360,8 @@
   var receiptState = { stop: null };
 
   function isMono(key, value) {
+    // An empty value renders as a dash in the body font, so every empty cell looks the same.
+    if (value === null || value === undefined) return false;
     if (typeof value === "number") return true;
     return /(^|_)(id|hash|cents|at|ref)$/.test(key) || key === "endpoint" || key === "payee";
   }

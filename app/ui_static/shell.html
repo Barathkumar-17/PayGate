@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PayGate operator</title>
 <link rel="icon" href="data:,">
+<script src="/ui/static/theme.js"></script>
 <link rel="stylesheet" href="/ui/static/ui.css">
 <link rel="stylesheet" href="/ui/static/ui-content.css">
+<link rel="stylesheet" href="/ui/static/ui-motion.css">
 <script defer src="/ui/static/core.js"></script>
 <script defer src="/ui/static/console.js"></script>
 <script defer src="/ui/static/detail.js"></script>
@@ -22,7 +24,8 @@
     <a data-link href="/ui/agents">Agents</a>
   </nav>
   <div class="top-right">
-    <span id="status-wrap" role="status"><span id="status-dot" class="off" title="Not connected"></span><span id="status-text" class="sr-only">Not connected</span></span>
+    <span id="status-text" role="status">Not connected</span>
+    <button class="btn" type="button" id="theme-toggle" aria-pressed="false" aria-label="Dark mode">Dark</button>
     <form id="connect" autocomplete="off">
       <input id="key" type="password" placeholder="Admin key" aria-label="Admin key" autocomplete="off">
       <button class="btn primary" type="submit">Connect</button>

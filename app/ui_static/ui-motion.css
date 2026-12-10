@@ -1,0 +1,34 @@
+/* PayGate motion layer: loads after ui.css and ui-content.css. Quiet, 90-180ms, ease-out. */
+@keyframes pm-view { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes pm-toast { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pm-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pm-new { from { background-color: var(--blush); } to { background-color: transparent; } }
+
+/* route change */
+main#view, #view { animation: pm-view 160ms ease-out both; }
+/* remove nested entrance animations so only the route fade runs */
+.card, .panel, .guide, .stats { animation: none; }
+
+/* stats numbers: fade only */
+.stat-n { animation: pm-fade 160ms ease-out both; }
+
+/* new rows: subtle highlight, about 1s */
+tr.is-new td, .is-new { animation: pm-new 1s ease-out both; }
+
+/* toasts */
+.toast { animation: pm-toast 180ms ease-out both; }
+
+/* hover + theme cross-fade (colours only) */
+html, body, .panel, .card, .stat, .guide-step, table.data tbody tr, table.data th, table.data td,
+.btn, .copy, input, select, textarea, .approval, .toast {
+  transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+}
+.card, .panel, table.data tbody tr { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 150ms ease-out; }
+
+/* button press */
+.btn, .copy { transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out, transform 90ms ease-out; }
+.btn:active, .copy:active { transform: translateY(1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
