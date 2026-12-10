@@ -124,6 +124,10 @@ ADMIN_KEY=<your PAYGATE_ADMIN_KEY> BASE_URL=https://<your-service>.onrender.com 
 
 Required: `PAYGATE_ADMIN_KEY` and `UPSTREAM_API_KEY`. The server refuses to start without them. In the container `UPSTREAM_BASE_URL` defaults to the in-process mock at `http://127.0.0.1:$PORT/mock`.
 
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), which also lists what is in and out of scope. Dependabot checks the pip requirements and the GitHub Actions versions weekly.
+
 ## Known limitations
 
 - Inside `app/main.py`, validated request bodies and database rows travel as dicts and `sqlite3.Row`; only the policy boundary uses typed models (`Policy`, `ActionRequest`, `Decision`).
