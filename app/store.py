@@ -149,3 +149,67 @@ def agent_name_taken(conn: sqlite3.Connection, name: str) -> bool:
 
 def list_agents(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM agents ORDER BY created_at, id").fetchall()
+
+
+def insert_action(conn: sqlite3.Connection, fields: dict[str, object], now: str) -> str:
+    """Insert in `requested`. The response columns hold placeholders until the decision lands
+    in the same transaction; response_status 0 means no response has been finalised yet."""
+    action_id = new_id("act")
+    conn.execute(
+        "INSERT INTO actions (id, client_action_id, agent_id, policy_id, endpoint, payee,"
+        " amount_cents, currency, risk_tier, metadata_json, request_hash, state, reason_code,"
+        " response_status, response_body_json, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', '', 0, '{}', ?, ?)",
+        (
+            action_id,
+            fields["client_action_id"],
+            fields["agent_id"],
+            fields["policy_id"],
+            fields["endpoint"],
+            fields["payee"],
+            fields["amount_cents"],
+            fields["currency"],
+            fields["risk_tier"],
+            fields["metadata_json"],
+            fields["request_hash"],
+            now,
+            now,
+        ),
+    )
+    return action_id
+
+
+def reserved_cents(conn: sqlite3.Connection, agent_id: str, window_start: str) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM actions"
+        " WHERE agent_id = ? AND created_at >= ?"
+        " AND state IN ('awaiting_approval', 'approved', 'executed', 'failed')",
+        (agent_id, window_start),
+    ).fetchone()
+    return int(row[0])
+
+
+def get_action(conn: sqlite3.Connection, action_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)).fetchone()
+
+
+def get_action_by_client_id(
+    conn: sqlite3.Connection, agent_id: str, client_action_id: str
+) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM actions WHERE agent_id = ? AND client_action_id = ?",
+        (agent_id, client_action_id),
+    ).fetchone()
+
+
+def store_response(
+    conn: sqlite3.Connection, action_id: str, status: int, body: dict[str, object]
+) -> None:
+    conn.execute(
+        "UPDATE actions SET response_status = ?, response_body_json = ? WHERE id = ?",
+        (status, canonical_json(body), action_id),
+    )
+
+
+def canonical_json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

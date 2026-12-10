@@ -7,19 +7,34 @@ import sqlite3
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import config, store
+from app import config, policy, store
 
 AGENT_KEY_PATTERN = re.compile(r"^pgk_live_[0-9a-f]{32}$")
 AGENT_KEY_PREFIX_LEN = 17
 CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
 RISK_TIERS = ("low", "medium", "high")
+CLIENT_ACTION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+ACTION_REQUEST_FIELDS = {
+    "client_action_id",
+    "endpoint",
+    "payee",
+    "amount_cents",
+    "currency",
+    "risk_tier",
+    "metadata",
+}
+MAX_AMOUNT_CENTS = 100_000_000
+MAX_METADATA_BYTES = 2048
+MAX_METADATA_KEYS = 20
+DECISION_STATE = {"allow": "allowed", "deny": "denied", "allow_with_approval": "awaiting_approval"}
 
 
 # ---------------------------------------------------------------- errors
@@ -120,6 +135,12 @@ def authenticate(request: Request, conn: sqlite3.Connection = Depends(get_conn))
                 raise ApiError(403, "agent_disabled", "agent is disabled")
             return Principal("agent", agent)
     raise ApiError(401, "invalid_api_key", "missing or invalid API key")
+
+
+def require_agent(principal: Principal = Depends(authenticate)) -> Principal:
+    if principal.kind != "agent":
+        raise ApiError(403, "forbidden_scope", "this key cannot call this path")
+    return principal
 
 
 def require_admin(principal: Principal = Depends(authenticate)) -> Principal:
@@ -328,3 +349,150 @@ def list_agents(
     _: Principal = Depends(require_admin), conn: sqlite3.Connection = Depends(get_conn)
 ) -> dict[str, Any]:
     return {"agents": [_agent_view(agent) for agent in store.list_agents(conn)]}
+
+
+# ---------------------------------------------------------------- actions
+
+
+def json_response(status: int, body: dict[str, Any], headers: dict[str, str] | None = None) -> Response:
+    """Every action response goes out as canonical JSON, so a replay of the stored bytes is
+    byte-identical to the first response."""
+    return Response(
+        store.canonical_json(body).encode("utf-8"),
+        status_code=status,
+        media_type="application/json",
+        headers=headers,
+    )
+
+
+def parse_action_request(body: Any) -> dict[str, Any]:
+    body = require_object(body, ACTION_REQUEST_FIELDS)
+    fields: dict[str, Any] = {
+        "client_action_id": take_str(
+            body, "client_action_id", min_len=8, max_len=128, pattern=CLIENT_ACTION_ID_PATTERN
+        ),
+        "endpoint": take_str(body, "endpoint", max_len=256),
+        "payee": take_str(body, "payee", max_len=64),
+        "amount_cents": take_int(
+            body, "amount_cents", minimum=1, maximum=MAX_AMOUNT_CENTS, type_error_status=422
+        ),
+        "currency": take_str(body, "currency", pattern=CURRENCY_PATTERN),
+        "risk_tier": take_str(body, "risk_tier", choices=RISK_TIERS),
+    }
+    metadata = body.get("metadata", {})
+    if not isinstance(metadata, dict):
+        raise bad_request("metadata must be an object", field="metadata")
+    metadata_json = store.canonical_json(metadata)
+    if len(metadata_json.encode("utf-8")) > MAX_METADATA_BYTES:
+        raise invalid("metadata", f"metadata must be at most {MAX_METADATA_BYTES} bytes")
+    if len(metadata) > MAX_METADATA_KEYS:
+        raise invalid("metadata", f"metadata must have at most {MAX_METADATA_KEYS} keys")
+    fields["metadata_json"] = metadata_json
+    return fields
+
+
+def to_policy(row: dict[str, Any] | None) -> policy.Policy | None:
+    if row is None:
+        return None
+    return policy.Policy(
+        id=row["id"],
+        currency=row["currency"],
+        max_amount_cents=row["max_amount_cents"],
+        window_cap_cents=row["window_cap_cents"],
+        window_seconds=row["window_seconds"],
+        require_approval_above_cents=row["require_approval_above_cents"],
+        max_risk_tier=row["max_risk_tier"],
+        endpoint_allowlist=tuple(row["endpoint_allowlist"]),
+        payee_allowlist=tuple(row["payee_allowlist"]),
+        enabled=row["enabled"],
+    )
+
+
+def decision_view(decision: policy.Decision, evaluated_at: str) -> dict[str, Any]:
+    view: dict[str, Any] = {
+        "allowed": decision.outcome != "deny",
+        "reason_code": decision.reason_code,
+        "rule": decision.rule,
+    }
+    if decision.outcome == "deny":
+        view["message"] = decision.message
+    view["evaluated_at"] = evaluated_at
+    return view
+
+
+def action_view(action: sqlite3.Row, decision: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": action["id"],
+        "client_action_id": action["client_action_id"],
+        "state": action["state"],
+        "agent_id": action["agent_id"],
+        "policy_id": action["policy_id"],
+        "endpoint": action["endpoint"],
+        "payee": action["payee"],
+        "amount_cents": action["amount_cents"],
+        "currency": action["currency"],
+        "risk_tier": action["risk_tier"],
+        "decision": decision,
+        "approval": None,
+        "execution": None,
+        "receipt": None,
+        "created_at": action["created_at"],
+        "expires_at": action["expires_at"],
+    }
+
+
+@app.post("/v1/actions")
+def create_action(
+    principal: Principal = Depends(require_agent),
+    body: Any = Depends(json_body),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> Response:
+    agent = principal.agent
+    assert agent is not None
+    fields = parse_action_request(body)
+    request_hash = hashlib.sha256(store.canonical_json(body).encode("utf-8")).hexdigest()
+    now_dt = store.utcnow()
+    now = store.fmt_time(now_dt)
+
+    with store.transaction(conn):
+        policy_id = agent["policy_id"]
+        active_policy = to_policy(store.get_policy(conn, policy_id) if policy_id else None)
+        reserved = 0
+        if active_policy is not None:
+            window_start = store.fmt_time(now_dt - timedelta(seconds=active_policy.window_seconds))
+            reserved = store.reserved_cents(conn, agent["id"], window_start)
+        action_id = store.insert_action(
+            conn,
+            {
+                **fields,
+                "agent_id": agent["id"],
+                "policy_id": policy_id,
+                "request_hash": request_hash,
+            },
+            now,
+        )
+        decision = policy.evaluate(
+            active_policy,
+            policy.ActionRequest(
+                endpoint=fields["endpoint"],
+                payee=fields["payee"],
+                amount_cents=fields["amount_cents"],
+                currency=fields["currency"],
+                risk_tier=fields["risk_tier"],
+            ),
+            reserved,
+            now_dt,
+        )
+        store.transition(
+            conn,
+            action_id,
+            "requested",
+            DECISION_STATE[decision.outcome],
+            now,
+            reason_code=decision.reason_code,
+            decided_at=now,
+        )
+        action = store.get_action(conn, action_id)
+        response = action_view(action, decision_view(decision, now))
+        store.store_response(conn, action_id, 201, response)
+    return json_response(201, response)

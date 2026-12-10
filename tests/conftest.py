@@ -85,3 +85,16 @@ def demo_agent(client: TestClient, admin: dict[str, str], demo_policy: dict) -> 
         "api_key": body["api_key"],
         "headers": {"Authorization": f"Bearer {body['api_key']}"},
     }
+
+
+def action_body(**overrides: object) -> dict:
+    body: dict = {
+        "client_action_id": "test-action-0001",
+        "endpoint": "POST /v1/transfers",
+        "payee": "acct_vendor_a",
+        "amount_cents": 12000,
+        "currency": "USD",
+        "risk_tier": "low",
+    }
+    body.update(overrides)
+    return body
