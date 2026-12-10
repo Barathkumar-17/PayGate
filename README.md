@@ -1,21 +1,36 @@
-# PayGate
+<p align="center">
+  <img src="docs/images/hero.png" alt="PayGate: every payment an agent makes goes through a policy, a human when needed, and a signed receipt" width="100%">
+</p>
 
-[![CI](https://github.com/Barathkumar-17/PayGate/actions/workflows/ci.yml/badge.svg)](https://github.com/Barathkumar-17/PayGate/actions/workflows/ci.yml)
-![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-191%20passing-brightgreen)
-![Docker](https://img.shields.io/badge/docker-non--root%20%2B%20healthcheck-2496ED?logo=docker&logoColor=white)
-[![Live demo](https://img.shields.io/badge/demo-paygate--vo6w.onrender.com-46E3B7?logo=render&logoColor=white)](https://paygate-vo6w.onrender.com/ui)
+<h1 align="center">PayGate</h1>
+
+<p align="center">
+  <strong>Policy, human approval and signed receipts between AI agents and money-moving APIs.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Barathkumar-17/PayGate/actions/workflows/ci.yml"><img src="https://github.com/Barathkumar-17/PayGate/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white" alt="SQLite">
+  <img src="https://img.shields.io/badge/tests-191%20passing-brightgreen" alt="191 tests passing">
+  <img src="https://img.shields.io/badge/docker-non--root%20%2B%20healthcheck-2496ED?logo=docker&logoColor=white" alt="Docker">
+</p>
+
+<p align="center">
+  <a href="https://paygate-vo6w.onrender.com/ui"><strong>Live demo</strong></a> ·
+  <a href="DEMO.md"><strong>Walkthrough</strong></a> ·
+  <a href="#design"><strong>Design</strong></a> ·
+  <a href="#quickstart"><strong>Quickstart</strong></a> ·
+  <a href="SECURITY.md"><strong>Security</strong></a>
+</p>
 
 PayGate is a gateway for teams that let AI agents move money. It sits between the agent and a money-moving API and enforces four things: a policy check before any call, human approval when the amount or risk needs it, at-most-once execution per request, and an HMAC-signed receipt for every execution. The agent holds only a scoped PayGate key and never the upstream credential. It is one process with one SQLite file and no queue or external service. The money-moving API in this repo is an in-process mock mounted at `/mock`.
 
-Walkthrough: [DEMO.md](DEMO.md)
+<details>
+<summary><strong>Screenshots</strong>: light and dark console, action trace, mobile</summary>
 
 ![Operator console, light theme](docs/images/console-light.png)
-
-<details>
-<summary>Dark theme, action trace and mobile</summary>
 
 ![Operator console, dark theme](docs/images/console-dark.png)
 
