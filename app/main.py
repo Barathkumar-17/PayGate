@@ -4,6 +4,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -18,9 +19,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-import logging
 
 from app import approvals, config, executor, mock_upstream, policy, receipts, store
+from app.log import action_event as log_event
+from app.log import event as log_plain
 
 AGENT_KEY_PATTERN = re.compile(r"^pgk_live_[0-9a-f]{32}$")
 AGENT_KEY_PREFIX_LEN = 17
@@ -106,7 +108,7 @@ async def _sweep_forever() -> None:
         try:
             await asyncio.to_thread(_sweep_once)
         except sqlite3.Error as exc:
-            logger.warning(json.dumps({"event": "sweep_failed", "error": type(exc).__name__}))
+            log_plain("sweep_failed", logging.WARNING, error=type(exc).__name__)
 
 
 RECOVERY_STALE_SECONDS = 60
@@ -161,12 +163,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="PayGate", version="1", lifespan=lifespan)
 app.include_router(mock_upstream.router, prefix="/mock")
 
-logger = logging.getLogger("paygate")
-
-
-def log_event(event: str, action_id: str, state: str, **extra: Any) -> None:
-    logger.info(json.dumps({"event": event, "action_id": action_id, "state": state, **extra}))
-
 
 @app.exception_handler(ApiError)
 async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -191,7 +187,15 @@ async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResp
 
 
 @app.exception_handler(Exception)
-async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
+async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+    # The body stays generic; the log keeps the error type and path for whoever is on call.
+    log_plain(
+        "internal_error",
+        logging.ERROR,
+        error=type(exc).__name__,
+        method=request.method,
+        path=request.url.path,
+    )
     return JSONResponse(error_body("internal_error", "internal error"), status_code=500)
 
 

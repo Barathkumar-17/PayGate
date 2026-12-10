@@ -7,7 +7,6 @@ this process: no endpoint, log line, error or receipt contains one.
 import hashlib
 import hmac
 import json
-import logging
 import os
 import re
 import secrets
@@ -15,6 +14,7 @@ import sqlite3
 from typing import Any
 
 from app import config, store
+from app.log import event as log_plain
 
 DEV_KEY_PATH = os.path.join("data", "dev_receipt.key")
 KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -42,9 +42,6 @@ PAYLOAD_FIELDS = (
     "prev_receipt_hash",
 )
 
-logger = logging.getLogger("paygate")
-
-
 def _parse_keys(raw: str, source: str) -> dict[str, bytes]:
     try:
         parsed = json.loads(raw)
@@ -67,7 +64,7 @@ def _load_dev_keys() -> dict[str, bytes]:
         fd = os.open(DEV_KEY_PATH, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump({"k1": secrets.token_hex(32)}, handle)
-        logger.info(json.dumps({"event": "receipt_key_generated", "path": "data/dev_receipt.key"}))
+        log_plain("receipt_key_generated", path="data/dev_receipt.key")
     with open(DEV_KEY_PATH, encoding="utf-8") as handle:
         return _parse_keys(handle.read(), DEV_KEY_PATH)
 
